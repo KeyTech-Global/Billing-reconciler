@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+  <title>Billing Reconciler | Excel Compare Tool</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: linear-gradient(135deg, #0f2b3d 0%, #1b4f6e 100%);
+      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      padding: 2rem 1.5rem;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    /* Header with Logo */
+    .header {
+      text-align: center;
+      margin-bottom: 2rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .logo-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(4px);
+      padding: 0.6rem 2rem;
+      border-radius: 80px;
+      margin-bottom: 0.5rem;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .logo-icon {
+      width: 52px;
+      height: 52px;
+      background: linear-gradient(145deg, #ffffff, #e0f0fa);
+      border-radius: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.2);
+    }
+
+    .logo-icon svg {
+      width: 36px;
+      height: 36px;
+    }
+
+    .logo-text {
+      font-size: 2.4rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, #FFFFFF, #B8E1FC);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      letter-spacing: -0.5px;
+    }
+
+    .subhead {
+      color: #B8DFF8;
+      margin-top: 0.5rem;
+      font-weight: 500;
+      border-bottom: 1px solid rgba(255,255,255,0.2);
+      display: inline-block;
+      padding-bottom: 0.3rem;
+      font-size: 1rem;
+    }
+
+    /* Cards grid */
+    .grid-2 {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2rem;
+      margin-bottom: 2rem;
+    }
+
+    .card {
+      flex: 1;
+      min-width: 280px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(0px);
+      border-radius: 2rem;
+      padding: 1.6rem 1.8rem;
+      box-shadow: 0 20px 35px -12px rgba(0, 0, 0, 0.25);
+      transition: all 0.25s ease;
+      border: 1px solid rgba(255, 255, 255, 0.4);
+    }
+
+    .card:hover {
+      transform: translateY(-6px);
+      box-shadow: 0 28px 36px -14px rgba(0, 0, 0, 0.35);
+    }
+
+    .card h3 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #0A2E44;
+      margin-bottom: 0.3rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .badge {
+      background: #1F6390;
+      color: white;
+      font-size: 0.7rem;
+      padding: 0.2rem 0.8rem;
+      border-radius: 30px;
+      font-weight: 500;
+    }
+
+    .file-label {
+      background: #F0F7FC;
+      border: 2px dashed #7FBCDB;
+      border-radius: 1.4rem;
+      padding: 1.2rem;
+      text-align: center;
+      cursor: pointer;
+      transition: 0.2s;
+      margin: 1.2rem 0 0.8rem 0;
+      font-weight: 600;
+      color: #1E5A7D;
+    }
+
+    .file-label:hover {
+      background: #E3F0F9;
+      border-color: #2C7EB0;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .file-info {
+      font-size: 0.8rem;
+      background: #EAF3FA;
+      padding: 0.4rem 0.9rem;
+      border-radius: 2rem;
+      display: inline-block;
+      color: #1B5173;
+      font-weight: 500;
+    }
+
+    .headers-info {
+      font-size: 0.7rem;
+      margin-top: 0.6rem;
+      color: #3C7FA5;
+      background: #EFF6FB;
+      padding: 0.3rem 0.7rem;
+      border-radius: 40px;
+      display: inline-block;
+    }
+
+    /* Buttons */
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin: 2rem 0 2rem;
+      justify-content: center;
+    }
+
+    button {
+      border: none;
+      font-weight: 700;
+      padding: 0.8rem 2rem;
+      border-radius: 3rem;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #FFFFFF;
+      color: #155D85;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    }
+
+    button.primary {
+      background: linear-gradient(105deg, #1F6E9E, #144F70);
+      color: white;
+      box-shadow: 0 8px 18px rgba(0, 50, 80, 0.3);
+    }
+
+    button.primary:hover {
+      background: linear-gradient(105deg, #155D85, #0E405C);
+      transform: scale(0.97);
+    }
+
+    button.secondary {
+      background: #F2F6F9;
+      color: #1A5579;
+    }
+
+    button.secondary:hover {
+      background: #E4EDF5;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* result panels */
+    .result-panel {
+      background: rgba(255, 255, 255, 0.97);
+      border-radius: 1.8rem;
+      padding: 1.6rem;
+      margin-top: 1.2rem;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
+    }
+
+    .result-header {
+      font-size: 1.3rem;
+      font-weight: 800;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      padding-bottom: 0.6rem;
+      margin-bottom: 1rem;
+      border-bottom: 3px solid #CDE5F2;
+    }
+
+    .count-badge {
+      background: #E9F2F8;
+      padding: 0.2rem 1rem;
+      border-radius: 40px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #0E577C;
+    }
+
+    .table-wrapper {
+      overflow-x: auto;
+      max-height: 400px;
+      border-radius: 1rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+
+    th {
+      background: #DBECF5;
+      color: #0B3B55;
+      padding: 10px 12px;
+      border: 1px solid #C0DAEA;
+      font-weight: 700;
+      position: sticky;
+      top: 0;
+    }
+
+    td {
+      padding: 8px 12px;
+      border: 1px solid #DDEAF1;
+      color: #1C415B;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 2rem;
+      color: #658DAA;
+      font-style: italic;
+    }
+
+    .footer-note {
+      text-align: center;
+      margin-top: 2rem;
+      font-size: 0.75rem;
+      color: #B9D9F0;
+    }
+
+    @media (max-width: 640px) {
+      .logo-wrapper {
+        padding: 0.4rem 1rem;
+      }
+      .logo-text {
+        font-size: 1.6rem;
+      }
+      .logo-icon {
+        width: 40px;
+        height: 40px;
+      }
+      .logo-icon svg {
+        width: 26px;
+        height: 26px;
+      }
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div class="logo-wrapper">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M4 4H20C21.1 4 22 4.9 22 6V18C22 19.1 21.1 20 20 20H4C2.9 20 2 19.1 2 18V6C2 4.9 2.9 4 4 4Z" stroke="#1F6E9E" stroke-width="1.5" fill="white"/>
+          <path d="M8 7H16M8 12H16M8 17H12" stroke="#1F6E9E" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="17.5" cy="16.5" r="2.5" fill="#1F6E9E" stroke="white" stroke-width="1"/>
+          <path d="M19 11L21 13" stroke="#1F6E9E" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <span class="logo-text">Billing Reconciler</span>
+    </div>
+    <div class="subhead">Unbilled vs Extra Billed — Excel comparison engine</div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>📂 1. TO BE BILLED <span class="badge">expected</span></h3>
+      <p style="font-size: 0.8rem; color:#1C5F84;">Claims that SHOULD be billed (source file)</p>
+      <label class="file-label" id="labelSource">
+        📎 Upload Excel (.xlsx, .xls)
+        <input type="file" id="sourceFileInput" accept=".xlsx, .xls">
+      </label>
+      <div id="sourceFileName" class="file-info">No file selected</div>
+      <div id="sourceHeadersInfo" class="headers-info"></div>
+    </div>
+
+    <div class="card">
+      <h3>📂 2. ALREADY BILLED <span class="badge">portal</span></h3>
+      <p style="font-size: 0.8rem; color:#1C5F84;">Claims already present in billing system</p>
+      <label class="file-label" id="labelTarget">
+        📎 Upload Excel (.xlsx, .xls)
+        <input type="file" id="targetFileInput" accept=".xlsx, .xls">
+      </label>
+      <div id="targetFileName" class="file-info">No file selected</div>
+      <div id="targetHeadersInfo" class="headers-info"></div>
+    </div>
+  </div>
+
+  <div class="action-bar">
+    <button id="compareBtn" class="primary">🔍 COMPARE & DETECT</button>
+    <button id="downloadExcelBtn" disabled>📎 EXPORT RESULTS (EXCEL)</button>
+    <button id="resetBtn" class="secondary">⟳ RESET</button>
+  </div>
+
+  <div id="resultPanel" class="result-panel" style="display: none;">
+    <div class="result-header">
+      <span>✅ Unbilled records (missing in billed file)</span>
+      <span id="unbilledCount" class="count-badge">0 rows</span>
+    </div>
+    <div class="table-wrapper" id="unbilledTable"></div>
+
+    <div class="result-header" style="margin-top: 1.8rem;">
+      <span>⚠️ Extra billed records (not present in expected file)</span>
+      <span id="extraCount" class="count-badge">0 rows</span>
+    </div>
+    <div class="table-wrapper" id="extraTable"></div>
+  </div>
+  <div class="footer-note">
+    🔍 Matching logic: Facility, Provider, Last Name, First Name, CPT, DOS (exact match, case‑insensitive). <br>
+    📅 DOS always displayed as MM/DD/YYYY · Extra headers are ignored · Columns can be in any order.
+  </div>
+</div>
+
+<script>
+  // ----- CORE FIELDS (ICD removed) -----
+  const TARGET_HEADERS = ["Facility", "Provider", "Last Name", "First Name", "CPT", "DOS"];
+
+  // ----- DATE HELPERS (US format: MM/DD/YYYY) -----
+  function excelSerialToDate(serial) {
+    const epoch = new Date(1899, 11, 30);
+    return new Date(epoch.getTime() + serial * 86400000);
+  }
+
+  function isExcelDateNumber(val) {
+    return typeof val === 'number' && val > 0 && val < 100000 && Number.isFinite(val);
+  }
+
+  function formatToUSDate(value) {
+    if (!value && value !== 0) return "";
+    let dateObj = null;
+
+    if (typeof value === 'number' && isExcelDateNumber(value)) {
+      dateObj = excelSerialToDate(value);
+    } else if (typeof value === 'string') {
+      const str = value.trim();
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(str)) return str;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+        const parts = str.split('-');
+        dateObj = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+      } else {
+        const parsed = new Date(str);
+        if (!isNaN(parsed.getTime())) dateObj = parsed;
+        else if (str.includes('/')) {
+          const parts = str.split('/');
+          if (parts.length === 3 && parseInt(parts[0]) > 12)
+            dateObj = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
+          else if (parts.length === 3)
+            dateObj = new Date(parseInt(parts[2]), parseInt(parts[0]) - 1, parseInt(parts[1]));
+        }
+      }
+    } else if (value instanceof Date) dateObj = value;
+
+    if (dateObj && !isNaN(dateObj.getTime())) {
+      const month = (dateObj.getMonth() + 1).toString().padStart(2, '0');
+      const day = dateObj.getDate().toString().padStart(2, '0');
+      const year = dateObj.getFullYear();
+      return `${month}/${day}/${year}`;
+    }
+    return String(value);
+  }
+
+  function normalizeDateCompare(val) {
+    if (!val) return "";
+    let dateObj = null;
+    if (typeof val === 'number' && isExcelDateNumber(val)) dateObj = excelSerialToDate(val);
+    else if (typeof val === 'string') {
+      const s = val.trim();
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) {
+        const p = s.split('/');
+        dateObj = new Date(parseInt(p[2]), parseInt(p[0]) - 1, parseInt(p[1]));
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+        const p = s.split('-');
+        dateObj = new Date(parseInt(p[0]), parseInt(p[1]) - 1, parseInt(p[2]));
+      } else {
+        const d = new Date(s);
+        if (!isNaN(d.getTime())) dateObj = d;
+      }
+    }
+    if (dateObj && !isNaN(dateObj.getTime())) {
+      const y = dateObj.getFullYear();
+      const m = (dateObj.getMonth() + 1).toString().padStart(2, '0');
+      const d = dateObj.getDate().toString().padStart(2, '0');
+      return `${y}${m}${d}`;
+    }
+    return String(val).toLowerCase();
+  }
+
+  // ----- EXCEL PARSING (auto-detect headers & DOS)-----
+  function parseExcelToRows(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = e => {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rawJson = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: true });
+        if (!rawJson || rawJson.length < 2) reject(new Error("File too empty"));
+
+        const headersRaw = rawJson[0].map(c => (c === undefined ? "" : String(c).trim()));
+        const standardMap = new Map();
+        for (let std of TARGET_HEADERS) {
+          const found = headersRaw.find(h => h.toLowerCase() === std.toLowerCase());
+          if (found) standardMap.set(std, found);
+        }
+
+        const allFileHeaders = headersRaw.filter(h => h);
+        const rows = [];
+
+        for (let i = 1; i < rawJson.length; i++) {
+          const rowData = rawJson[i];
+          const record = {};
+          let hasData = false;
+
+          for (let std of TARGET_HEADERS) {
+            const origCol = standardMap.get(std);
+            if (origCol) {
+              const idx = headersRaw.findIndex(h => h === origCol);
+              let val = (idx !== -1 && idx < rowData.length) ? rowData[idx] : "";
+              if (std === "DOS") {
+                const cellAddr = XLSX.utils.encode_cell({ r: i, c: idx });
+                const cell = sheet[cellAddr];
+                let rawVal = val;
+                if (cell && cell.t === 'n' && typeof cell.v === 'number') rawVal = cell.v;
+                else if (cell && cell.t === 'd') rawVal = cell.v;
+                else if (cell && cell.w) rawVal = cell.w;
+                record.DOS = formatToUSDate(rawVal);
+                if (record.DOS) hasData = true;
+              } else {
+                val = (val === undefined || val === null) ? "" : String(val).trim();
+                record[std] = val;
+                if (val) hasData = true;
+              }
+            } else {
+              record[std] = "";
+            }
+          }
+          if (hasData) rows.push(record);
+        }
+        resolve({ rows, allFileHeaders, missingHeaders: TARGET_HEADERS.filter(h => !standardMap.has(h)) });
+      };
+      reader.onerror = () => reject(new Error("Read error"));
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  // ----- COMPARE ENGINE -----
+  function getRowKey(row) {
+    return TARGET_HEADERS.map(h => {
+      if (h === "DOS") return normalizeDateCompare(row[h] || "");
+      return (row[h] || "").toLowerCase().trim();
+    }).join("|");
+  }
+
+  function compareDatasets(sourceRows, targetRows) {
+    const targetSet = new Set(targetRows.map(r => getRowKey(r)));
+    const unbilled = sourceRows.filter(r => !targetSet.has(getRowKey(r)));
+    const sourceSet = new Set(sourceRows.map(r => getRowKey(r)));
+    const extra = targetRows.filter(r => !sourceSet.has(getRowKey(r)));
+    return { unbilledRows: unbilled, extraRows: extra };
+  }
+
+  // ----- UI STATE -----
+  let sourceData = { rows: [], allFileHeaders: [] };
+  let targetData = { rows: [], allFileHeaders: [] };
+  let comparison = { unbilledRows: [], extraRows: [] };
+  let sourceFileName = "", targetFileName = "";
+
+  // DOM elements
+  const sourceInput = document.getElementById('sourceFileInput');
+  const targetInput = document.getElementById('targetFileInput');
+  const sourceNameSpan = document.getElementById('sourceFileName');
+  const targetNameSpan = document.getElementById('targetFileName');
+  const sourceHeadersSpan = document.getElementById('sourceHeadersInfo');
+  const targetHeadersSpan = document.getElementById('targetHeadersInfo');
+  const compareBtn = document.getElementById('compareBtn');
+  const downloadBtn = document.getElementById('downloadExcelBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const resultPanel = document.getElementById('resultPanel');
+  const unbilledContainer = document.getElementById('unbilledTable');
+  const extraContainer = document.getElementById('extraTable');
+  const unbilledCountSpan = document.getElementById('unbilledCount');
+  const extraCountSpan = document.getElementById('extraCount');
+
+  function updateFileDisplay() {
+    sourceNameSpan.innerText = sourceFileName || "No file selected";
+    targetNameSpan.innerText = targetFileName || "No file selected";
+    sourceHeadersSpan.innerText = sourceData.allFileHeaders.length ? `📋 Found: ${sourceData.allFileHeaders.slice(0,6).join(', ')}${sourceData.allFileHeaders.length > 6 ? '…' : ''}` : '';
+    targetHeadersSpan.innerText = targetData.allFileHeaders.length ? `📋 Found: ${targetData.allFileHeaders.slice(0,6).join(', ')}${targetData.allFileHeaders.length > 6 ? '…' : ''}` : '';
+  }
+
+  function renderTables() {
+    const unbilled = comparison.unbilledRows;
+    const extra = comparison.extraRows;
+    unbilledCountSpan.innerText = `${unbilled.length} row${unbilled.length !== 1 ? 's' : ''}`;
+    extraCountSpan.innerText = `${extra.length} row${extra.length !== 1 ? 's' : ''}`;
+
+    const buildHTML = (rows) => {
+      if (!rows.length) return '<div class="empty-state">✨ No records to display</div>';
+      let html = '<table><thead></tr>';
+      TARGET_HEADERS.forEach(h => html += `<th>${escapeHtml(h)}</th>`);
+      html += '</thead><tbody>';
+      rows.forEach(row => {
+        html += '<tr>';
+        TARGET_HEADERS.forEach(h => {
+          let val = row[h] !== undefined ? row[h] : '';
+          if (h === "DOS") val = formatToUSDate(val);
+          html += `<td>${escapeHtml(val.substring(0, 80))}</td>`;
+        });
+        html += '</tr>';
+      });
+      html += '</tbody></table>';
+      return html;
+    };
+
+    unbilledContainer.innerHTML = buildHTML(unbilled);
+    extraContainer.innerHTML = buildHTML(extra);
+    resultPanel.style.display = "block";
+  }
+
+  function exportToExcel() {
+    if (!comparison.unbilledRows.length && !comparison.extraRows.length) {
+      alert("No data to export. Run comparison first.");
+      return;
+    }
+    const exportUnbill = comparison.unbilledRows.map(r => ({ ...r, DOS: formatToUSDate(r.DOS) }));
+    const exportExtra = comparison.extraRows.map(r => ({ ...r, DOS: formatToUSDate(r.DOS) }));
+    const wb = XLSX.utils.book_new();
+    const ws1 = XLSX.utils.json_to_sheet(exportUnbill, { header: TARGET_HEADERS });
+    const ws2 = XLSX.utils.json_to_sheet(exportExtra, { header: TARGET_HEADERS });
+    XLSX.utils.book_append_sheet(wb, ws1, "Unbilled_Records");
+    XLSX.utils.book_append_sheet(wb, ws2, "Extra_Billed_Records");
+    XLSX.writeFile(wb, `billing_reconciliation_${new Date().toISOString().slice(0,19).replace(/:/g, '-')}.xlsx`);
+  }
+
+  async function performCompare() {
+    if (!sourceData.rows.length || !targetData.rows.length) {
+      alert("Please upload both Excel files before comparing.");
+      return;
+    }
+    comparison = compareDatasets(sourceData.rows, targetData.rows);
+    renderTables();
+    downloadBtn.disabled = false;
+  }
+
+  function resetEverything() {
+    sourceData = { rows: [], allFileHeaders: [] };
+    targetData = { rows: [], allFileHeaders: [] };
+    comparison = { unbilledRows: [], extraRows: [] };
+    sourceFileName = "";
+    targetFileName = "";
+    sourceInput.value = "";
+    targetInput.value = "";
+    updateFileDisplay();
+    downloadBtn.disabled = true;
+    resultPanel.style.display = "none";
+  }
+
+  // --- load handlers ---
+  async function loadFile(file, isSource) {
+    if (!file) return;
+    try {
+      const parsed = await parseExcelToRows(file);
+      if (isSource) {
+        sourceData = { rows: parsed.rows, allFileHeaders: parsed.allFileHeaders };
+        sourceFileName = file.name;
+      } else {
+        targetData = { rows: parsed.rows, allFileHeaders: parsed.allFileHeaders };
+        targetFileName = file.name;
+      }
+      updateFileDisplay();
+      if ((isSource ? sourceData.rows : targetData.rows).length === 0) {
+        alert(`Warning: No valid rows extracted. Required columns: ${TARGET_HEADERS.join(", ")}`);
+      }
+    } catch (err) {
+      alert("Error reading file: " + err.message);
+      if (isSource) {
+        sourceData = { rows: [], allFileHeaders: [] };
+        sourceFileName = "";
+        sourceInput.value = "";
+      } else {
+        targetData = { rows: [], allFileHeaders: [] };
+        targetFileName = "";
+        targetInput.value = "";
+      }
+      updateFileDisplay();
+    }
+  }
+
+  sourceInput.addEventListener('change', e => loadFile(e.target.files[0], true));
+  targetInput.addEventListener('change', e => loadFile(e.target.files[0], false));
+  compareBtn.addEventListener('click', performCompare);
+  downloadBtn.addEventListener('click', exportToExcel);
+  resetBtn.addEventListener('click', resetEverything);
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]));
+  }
+
+  resetEverything();
+</script>
+</body>
+</html>
