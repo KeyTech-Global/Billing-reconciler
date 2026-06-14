@@ -1,670 +1,1629 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
-  <title>Billing Reconciler | Excel Compare Tool</title>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MedReconcile — Billing Reconciliation Tool</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
+    /* ══════════════════════════════════════════════════
+       RESET & ROOT TOKENS
+    ══════════════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-from:        #071422;
+      --bg-to:          #0b2233;
+      --accent:         #00bcd4;
+      --accent-dark:    #00838f;
+      --accent-glow:    rgba(0,188,212,0.15);
+      --purple:         #ab47bc;
+      --glass:          rgba(255,255,255,0.045);
+      --glass-hover:    rgba(255,255,255,0.08);
+      --glass-border:   rgba(255,255,255,0.09);
+      --glass-border-h: rgba(255,255,255,0.16);
+      --text-primary:   #dff0f8;
+      --text-secondary: #7aafc6;
+      --text-muted:     #3e6a82;
+
+      /* category colours */
+      --c-warn:    #ffab40;
+      --c-danger:  #ff5252;
+      --c-success: #00e676;
+      --c-purple:  #ce93d8;   /* name-mismatch */
+
+      --c-warn-bg:    rgba(255,171,64,0.07);
+      --c-danger-bg:  rgba(255,82,82,0.07);
+      --c-success-bg: rgba(0,230,118,0.07);
+      --c-purple-bg:  rgba(206,147,216,0.07);
+
+      --c-warn-bd:    rgba(255,171,64,0.28);
+      --c-danger-bd:  rgba(255,82,82,0.28);
+      --c-success-bd: rgba(0,230,118,0.28);
+      --c-purple-bd:  rgba(206,147,216,0.28);
+
+      --radius:    14px;
+      --radius-sm: 8px;
+      --shadow:    0 8px 36px rgba(0,0,0,0.5);
+      --shadow-sm: 0 2px 14px rgba(0,0,0,0.35);
     }
+
+    html { scroll-behavior: smooth; }
 
     body {
-      background: linear-gradient(135deg, #0f2b3d 0%, #1b4f6e 100%);
-      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-      padding: 2rem 1.5rem;
+      font-family: 'Inter', sans-serif;
+      background: linear-gradient(145deg, var(--bg-from) 0%, var(--bg-to) 100%);
+      background-attachment: fixed;
       min-height: 100vh;
+      color: var(--text-primary);
+      line-height: 1.6;
     }
 
-    .container {
-      max-width: 1400px;
+    /* ══════════════════════════════════════════════════
+       STICKY HEADER
+    ══════════════════════════════════════════════════ */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 200;
+      background: rgba(7,20,34,0.88);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--glass-border);
+    }
+    .header-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0 28px;
+      height: 66px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .logo-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .logo-svg { width: 40px; height: 40px; flex-shrink: 0; }
+    .logo-name {
+      font-size: 1.3rem;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      background: linear-gradient(100deg, #dff0f8 30%, var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .logo-sub {
+      font-size: 0.68rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      margin-top: -3px;
+    }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    .hbadge {
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--accent);
+      border: 1px solid rgba(0,188,212,0.45);
+      border-radius: 20px;
+      padding: 3px 12px;
+    }
+
+    /* ══════════════════════════════════════════════════
+       MAIN WRAPPER
+    ══════════════════════════════════════════════════ */
+    main {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 44px 28px 100px;
+    }
+
+    /* ══════════════════════════════════════════════════
+       HERO
+    ══════════════════════════════════════════════════ */
+    .hero {
+      text-align: center;
+      margin-bottom: 52px;
+    }
+    .hero-eyebrow {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-glow);
+      border: 1px solid rgba(0,188,212,0.25);
+      border-radius: 20px;
+      padding: 4px 14px;
+      margin-bottom: 16px;
+    }
+    .hero h1 {
+      font-size: clamp(1.7rem, 3.2vw, 2.55rem);
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      color: var(--text-primary);
+      margin-bottom: 12px;
+      line-height: 1.2;
+    }
+    .hero p {
+      font-size: 0.97rem;
+      color: var(--text-secondary);
+      max-width: 580px;
       margin: 0 auto;
     }
 
-    /* Header with Logo */
-    .header {
-      text-align: center;
-      margin-bottom: 2rem;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .logo-wrapper {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 16px;
-      flex-wrap: wrap;
-      background: rgba(255, 255, 255, 0.08);
-      backdrop-filter: blur(4px);
-      padding: 0.6rem 2rem;
-      border-radius: 80px;
-      margin-bottom: 0.5rem;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    .logo-icon {
-      width: 52px;
-      height: 52px;
-      background: linear-gradient(145deg, #ffffff, #e0f0fa);
-      border-radius: 30px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.2);
-    }
-
-    .logo-icon svg {
-      width: 36px;
-      height: 36px;
-    }
-
-    .logo-text {
-      font-size: 2.4rem;
-      font-weight: 800;
-      background: linear-gradient(135deg, #FFFFFF, #B8E1FC);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      letter-spacing: -0.5px;
-    }
-
-    .subhead {
-      color: #B8DFF8;
-      margin-top: 0.5rem;
-      font-weight: 500;
-      border-bottom: 1px solid rgba(255,255,255,0.2);
-      display: inline-block;
-      padding-bottom: 0.3rem;
-      font-size: 1rem;
-    }
-
-    /* Cards grid */
-    .grid-2 {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 2rem;
-      margin-bottom: 2rem;
-    }
-
-    .card {
-      flex: 1;
-      min-width: 280px;
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(0px);
-      border-radius: 2rem;
-      padding: 1.6rem 1.8rem;
-      box-shadow: 0 20px 35px -12px rgba(0, 0, 0, 0.25);
-      transition: all 0.25s ease;
-      border: 1px solid rgba(255, 255, 255, 0.4);
-    }
-
-    .card:hover {
-      transform: translateY(-6px);
-      box-shadow: 0 28px 36px -14px rgba(0, 0, 0, 0.35);
-    }
-
-    .card h3 {
-      font-size: 1.5rem;
+    /* ══════════════════════════════════════════════════
+       SECTION TITLE
+    ══════════════════════════════════════════════════ */
+    .section-title {
+      font-size: 0.75rem;
       font-weight: 700;
-      color: #0A2E44;
-      margin-bottom: 0.3rem;
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+      padding-left: 2px;
     }
 
-    .badge {
-      background: #1F6390;
-      color: white;
-      font-size: 0.7rem;
-      padding: 0.2rem 0.8rem;
-      border-radius: 30px;
-      font-weight: 500;
+    /* ══════════════════════════════════════════════════
+       GLASS CARD
+    ══════════════════════════════════════════════════ */
+    .card {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: var(--shadow);
+      padding: 26px;
+      transition: border-color 0.25s, background 0.25s;
+    }
+    .card:hover {
+      border-color: var(--glass-border-h);
+      background: var(--glass-hover);
     }
 
-    .file-label {
-      background: #F0F7FC;
-      border: 2px dashed #7FBCDB;
-      border-radius: 1.4rem;
-      padding: 1.2rem;
+    /* ══════════════════════════════════════════════════
+       UPLOAD GRID
+    ══════════════════════════════════════════════════ */
+    .upload-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 740px) { .upload-grid { grid-template-columns: 1fr; } }
+
+    .card-pill {
+      display: inline-block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      border-radius: 20px;
+      padding: 3px 11px;
+      margin-bottom: 10px;
+    }
+    .pill-a { color: var(--accent);  background: var(--accent-glow); border: 1px solid rgba(0,188,212,0.3); }
+    .pill-b { color: var(--purple);  background: rgba(171,71,188,0.1); border: 1px solid rgba(171,71,188,0.3); }
+
+    .card-title { font-size: 1rem; font-weight: 700; color: var(--text-primary); margin-bottom: 4px; }
+    .card-desc  { font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 18px; }
+
+    /* ── Drop Zone ── */
+    .drop-zone {
+      position: relative;
+      border: 2px dashed var(--glass-border);
+      border-radius: var(--radius-sm);
+      padding: 32px 18px;
       text-align: center;
       cursor: pointer;
-      transition: 0.2s;
-      margin: 1.2rem 0 0.8rem 0;
-      font-weight: 600;
-      color: #1E5A7D;
+      transition: border-color 0.22s, background 0.22s;
     }
-
-    .file-label:hover {
-      background: #E3F0F9;
-      border-color: #2C7EB0;
+    .drop-zone:hover,
+    .drop-zone.drag-over {
+      border-color: var(--accent);
+      background: var(--accent-glow);
     }
-
-    input[type="file"] {
-      display: none;
+    .drop-zone input[type="file"] {
+      position: absolute; inset: 0; opacity: 0;
+      cursor: pointer; width: 100%; height: 100%;
     }
+    .drop-icon { font-size: 1.9rem; margin-bottom: 8px; }
+    .drop-text { font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; }
+    .drop-text strong { color: var(--accent); font-weight: 600; }
 
+    /* ── File Info ── */
     .file-info {
-      font-size: 0.8rem;
-      background: #EAF3FA;
-      padding: 0.4rem 0.9rem;
-      border-radius: 2rem;
+      display: none;
+      margin-top: 14px;
+      background: rgba(0,188,212,0.06);
+      border: 1px solid rgba(0,188,212,0.18);
+      border-radius: var(--radius-sm);
+      padding: 12px 15px;
+    }
+    .file-info.show { display: block; }
+    .fi-name {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--accent);
+      word-break: break-all;
+      margin-bottom: 3px;
+    }
+    .fi-meta { font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 6px; }
+    .fi-tags { font-size: 0.73rem; color: var(--text-muted); }
+    .fi-tags span {
       display: inline-block;
-      color: #1B5173;
-      font-weight: 500;
+      background: rgba(255,255,255,0.055);
+      border: 1px solid var(--glass-border);
+      border-radius: 4px;
+      padding: 1px 7px;
+      margin: 2px 2px 0 0;
     }
 
-    .headers-info {
-      font-size: 0.7rem;
-      margin-top: 0.6rem;
-      color: #3C7FA5;
-      background: #EFF6FB;
-      padding: 0.3rem 0.7rem;
-      border-radius: 40px;
-      display: inline-block;
-    }
-
-    /* Buttons */
+    /* ══════════════════════════════════════════════════
+       ACTION BAR
+    ══════════════════════════════════════════════════ */
     .action-bar {
       display: flex;
-      flex-wrap: wrap;
-      gap: 1rem;
-      margin: 2rem 0 2rem;
+      gap: 12px;
       justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 34px;
     }
 
-    button {
-      border: none;
-      font-weight: 700;
-      padding: 0.8rem 2rem;
-      border-radius: 3rem;
-      font-size: 0.95rem;
-      cursor: pointer;
-      transition: 0.2s;
+    /* ══════════════════════════════════════════════════
+       BUTTONS
+    ══════════════════════════════════════════════════ */
+    .btn {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      background: #FFFFFF;
-      color: #155D85;
-      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      gap: 7px;
+      padding: 11px 26px;
+      border-radius: 40px;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: transform 0.18s, box-shadow 0.18s, opacity 0.18s;
+      white-space: nowrap;
+      text-decoration: none;
+    }
+    .btn:disabled { opacity: 0.38; cursor: not-allowed; transform: none !important; }
+
+    .btn-primary {
+      background: linear-gradient(130deg, var(--accent), var(--accent-dark));
+      color: #071422;
+      box-shadow: 0 4px 22px rgba(0,188,212,0.38);
+    }
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 7px 28px rgba(0,188,212,0.52);
+    }
+    .btn-ghost {
+      background: var(--glass);
+      color: var(--text-secondary);
+      border: 1px solid var(--glass-border);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--glass-hover);
+      color: var(--text-primary);
+      border-color: var(--glass-border-h);
+    }
+    .btn-warn {
+      background: linear-gradient(130deg, #ff9800, #e65100);
+      color: #fff;
+      box-shadow: 0 4px 16px rgba(255,152,0,0.32);
+    }
+    .btn-warn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 22px rgba(255,152,0,0.46); }
+
+    .btn-danger {
+      background: linear-gradient(130deg, #ff5252, #c62828);
+      color: #fff;
+      box-shadow: 0 4px 16px rgba(255,82,82,0.32);
+    }
+    .btn-danger:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 22px rgba(255,82,82,0.46); }
+
+    .btn-success {
+      background: linear-gradient(130deg, #00e676, #00897b);
+      color: #071422;
+      box-shadow: 0 4px 16px rgba(0,230,118,0.32);
+    }
+    .btn-success:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 22px rgba(0,230,118,0.46); }
+
+    .btn-purple {
+      background: linear-gradient(130deg, #ce93d8, #7b1fa2);
+      color: #fff;
+      box-shadow: 0 4px 16px rgba(206,147,216,0.32);
+    }
+    .btn-purple:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 22px rgba(206,147,216,0.46); }
+
+    .btn-sm {
+      padding: 8px 18px;
+      font-size: 0.8rem;
     }
 
-    button.primary {
-      background: linear-gradient(105deg, #1F6E9E, #144F70);
-      color: white;
-      box-shadow: 0 8px 18px rgba(0, 50, 80, 0.3);
+    /* ══════════════════════════════════════════════════
+       ALERTS
+    ══════════════════════════════════════════════════ */
+    .alert {
+      display: none;
+      align-items: flex-start;
+      gap: 10px;
+      border-radius: var(--radius-sm);
+      padding: 14px 18px;
+      margin-bottom: 26px;
+      font-size: 0.86rem;
+      border: 1px solid;
+      line-height: 1.5;
+    }
+    .alert.show { display: flex; }
+    .alert-icon { font-size: 1rem; flex-shrink: 0; margin-top: 1px; }
+    .alert-success {
+      background: var(--c-success-bg);
+      border-color: var(--c-success-bd);
+      color: var(--c-success);
+    }
+    .alert-error {
+      background: var(--c-danger-bg);
+      border-color: var(--c-danger-bd);
+      color: var(--c-danger);
     }
 
-    button.primary:hover {
-      background: linear-gradient(105deg, #155D85, #0E405C);
-      transform: scale(0.97);
+    /* ══════════════════════════════════════════════════
+       LOADING
+    ══════════════════════════════════════════════════ */
+    .loading-wrap {
+      display: none;
+      text-align: center;
+      padding: 52px 24px;
+    }
+    .loading-wrap.show { display: block; }
+    .spinner {
+      width: 46px; height: 46px;
+      border: 3px solid rgba(0,188,212,0.18);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      margin: 0 auto 14px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { font-size: 0.88rem; color: var(--text-secondary); }
+
+    /* ══════════════════════════════════════════════════
+       RESULTS SECTION
+    ══════════════════════════════════════════════════ */
+    .results-wrap { display: none; }
+    .results-wrap.show { display: block; }
+
+    /* Stats bar */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 36px;
+    }
+    @media (max-width: 800px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 480px) { .stats-grid { grid-template-columns: 1fr 1fr; } }
+
+    .stat-card {
+      border-radius: var(--radius-sm);
+      padding: 18px 16px;
+      text-align: center;
+      border: 1px solid;
+      transition: transform 0.18s;
+    }
+    .stat-card:hover { transform: translateY(-2px); }
+    .stat-card.warn    { background: var(--c-warn-bg);    border-color: var(--c-warn-bd); }
+    .stat-card.danger  { background: var(--c-danger-bg);  border-color: var(--c-danger-bd); }
+    .stat-card.success { background: var(--c-success-bg); border-color: var(--c-success-bd); }
+    .stat-card.purple  { background: var(--c-purple-bg);  border-color: var(--c-purple-bd); }
+
+    .stat-num {
+      font-size: 2.2rem;
+      font-weight: 800;
+      letter-spacing: -0.05em;
+      line-height: 1;
+      margin-bottom: 4px;
+    }
+    .stat-card.warn    .stat-num { color: var(--c-warn); }
+    .stat-card.danger  .stat-num { color: var(--c-danger); }
+    .stat-card.success .stat-num { color: var(--c-success); }
+    .stat-card.purple  .stat-num { color: var(--c-purple); }
+
+    .stat-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-secondary);
     }
 
-    button.secondary {
-      background: #F2F6F9;
-      color: #1A5579;
-    }
-
-    button.secondary:hover {
-      background: #E4EDF5;
-    }
-
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-      transform: none;
-    }
-
-    /* result panels */
-    .result-panel {
-      background: rgba(255, 255, 255, 0.97);
-      border-radius: 1.8rem;
-      padding: 1.6rem;
-      margin-top: 1.2rem;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
-    }
+    /* Result block */
+    .result-block { margin-bottom: 38px; }
 
     .result-header {
-      font-size: 1.3rem;
-      font-weight: 800;
       display: flex;
+      align-items: center;
       justify-content: space-between;
-      align-items: baseline;
       flex-wrap: wrap;
-      padding-bottom: 0.6rem;
-      margin-bottom: 1rem;
-      border-bottom: 3px solid #CDE5F2;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding: 0 2px;
     }
-
-    .count-badge {
-      background: #E9F2F8;
-      padding: 0.2rem 1rem;
-      border-radius: 40px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: #0E577C;
+    .result-title-group {
+      display: flex;
+      align-items: center;
+      gap: 9px;
     }
+    .result-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .result-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .result-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 20px;
+    }
+    .rb-warn    { background: var(--c-warn-bg);    color: var(--c-warn);    border: 1px solid var(--c-warn-bd); }
+    .rb-danger  { background: var(--c-danger-bg);  color: var(--c-danger);  border: 1px solid var(--c-danger-bd); }
+    .rb-success { background: var(--c-success-bg); color: var(--c-success); border: 1px solid var(--c-success-bd); }
+    .rb-purple  { background: var(--c-purple-bg);  color: var(--c-purple);  border: 1px solid var(--c-purple-bd); }
 
-    .table-wrapper {
+    /* Table shell */
+    .table-shell {
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+    .table-scroll {
       overflow-x: auto;
-      max-height: 400px;
-      border-radius: 1rem;
+      max-height: 420px;
+      overflow-y: auto;
     }
 
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.8rem;
+      font-size: 0.82rem;
     }
+
+    /* sticky thead */
+    thead { position: sticky; top: 0; z-index: 10; }
+
+    thead.th-warn    th { background: #140c00; color: var(--c-warn);    border-bottom: 2px solid var(--c-warn-bd); }
+    thead.th-danger  th { background: #140000; color: var(--c-danger);  border-bottom: 2px solid var(--c-danger-bd); }
+    thead.th-success th { background: #001409; color: var(--c-success); border-bottom: 2px solid var(--c-success-bd); }
+    thead.th-purple  th { background: #0f0014; color: var(--c-purple);  border-bottom: 2px solid var(--c-purple-bd); }
 
     th {
-      background: #DBECF5;
-      color: #0B3B55;
-      padding: 10px 12px;
-      border: 1px solid #C0DAEA;
+      padding: 11px 14px;
+      text-align: left;
+      font-size: 0.78rem;
       font-weight: 700;
-      position: sticky;
-      top: 0;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
     }
+
+    tbody tr { transition: background 0.13s; }
+    tbody tr:nth-child(even) { background: rgba(255,255,255,0.022); }
+    tbody tr:hover           { background: rgba(255,255,255,0.055); }
 
     td {
-      padding: 8px 12px;
-      border: 1px solid #DDEAF1;
-      color: #1C415B;
+      padding: 9px 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.045);
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    /* Special cells for name-mismatch table */
+    .cell-original { color: var(--c-danger);  }
+    .cell-found    { color: var(--c-success); }
+    .cell-score    {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .cell-score.high  { color: var(--c-success); }
+    .cell-score.med   { color: var(--c-warn); }
+    .cell-score.low   { color: var(--c-danger); }
+
+    /* Score bar */
+    .score-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 120px;
+    }
+    .score-bar-bg {
+      flex: 1;
+      height: 5px;
+      background: rgba(255,255,255,0.09);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .score-bar-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.4s;
     }
 
-    .empty-state {
+    /* empty row */
+    .empty-row td {
       text-align: center;
-      padding: 2rem;
-      color: #658DAA;
+      color: var(--text-muted);
+      padding: 32px;
       font-style: italic;
+      font-size: 0.85rem;
     }
 
-    .footer-note {
+    /* ══════════════════════════════════════════════════
+       DIVIDER
+    ══════════════════════════════════════════════════ */
+    .divider {
+      border: none;
+      border-top: 1px solid var(--glass-border);
+      margin: 44px 0;
+    }
+
+    /* ══════════════════════════════════════════════════
+       FOOTER
+    ══════════════════════════════════════════════════ */
+    footer {
       text-align: center;
-      margin-top: 2rem;
+      padding: 28px 24px;
+      color: var(--text-muted);
       font-size: 0.75rem;
-      color: #B9D9F0;
+      border-top: 1px solid var(--glass-border);
+      letter-spacing: 0.02em;
     }
 
-    @media (max-width: 640px) {
-      .logo-wrapper {
-        padding: 0.4rem 1rem;
-      }
-      .logo-text {
-        font-size: 1.6rem;
-      }
-      .logo-icon {
-        width: 40px;
-        height: 40px;
-      }
-      .logo-icon svg {
-        width: 26px;
-        height: 26px;
-      }
+    /* ══════════════════════════════════════════════════
+       RESPONSIVE
+    ══════════════════════════════════════════════════ */
+    @media (max-width: 500px) {
+      main { padding: 24px 14px 70px; }
+      .card { padding: 18px; }
+      .btn  { padding: 9px 16px; font-size: 0.8rem; }
+      .hero h1 { font-size: 1.5rem; }
     }
+
+    /* Scrollbar styling */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(255,255,255,0.03); }
+    ::-webkit-scrollbar-thumb { background: rgba(0,188,212,0.3); border-radius: 3px; }
   </style>
 </head>
 <body>
-<div class="container">
-  <div class="header">
-    <div class="logo-wrapper">
-      <div class="logo-icon">
-        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M4 4H20C21.1 4 22 4.9 22 6V18C22 19.1 21.1 20 20 20H4C2.9 20 2 19.1 2 18V6C2 4.9 2.9 4 4 4Z" stroke="#1F6E9E" stroke-width="1.5" fill="white"/>
-          <path d="M8 7H16M8 12H16M8 17H12" stroke="#1F6E9E" stroke-width="1.5" stroke-linecap="round"/>
-          <circle cx="17.5" cy="16.5" r="2.5" fill="#1F6E9E" stroke="white" stroke-width="1"/>
-          <path d="M19 11L21 13" stroke="#1F6E9E" stroke-width="1.5" stroke-linecap="round"/>
-        </svg>
+
+<!-- ════════════════════════════════════════════════════
+     HEADER
+════════════════════════════════════════════════════ -->
+<header>
+  <div class="header-inner">
+    <div class="logo-group">
+      <!-- Custom Medical SVG Logo -->
+      <svg class="logo-svg" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="42" height="42" rx="11" fill="url(#hg)"/>
+        <!-- Cross symbol -->
+        <rect x="18" y="10" width="6" height="22" rx="2" fill="white" opacity="0.92"/>
+        <rect x="10" y="18" width="22" height="6" rx="2" fill="white" opacity="0.92"/>
+        <!-- Clock overlay -->
+        <circle cx="31" cy="31" r="7" fill="#071422"/>
+        <circle cx="31" cy="31" r="6" fill="#00bcd4"/>
+        <path d="M31 28v3.5l2 1.5" stroke="white" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <defs>
+          <linearGradient id="hg" x1="0" y1="0" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#0d47a1"/>
+            <stop offset="1" stop-color="#00838f"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      <div>
+        <div class="logo-name">MedReconcile</div>
+        <div class="logo-sub">Billing Reconciliation</div>
       </div>
-      <span class="logo-text">Billing Reconciler</span>
     </div>
-    <div class="subhead">Unbilled vs Extra Billed — Excel comparison engine</div>
-  </div>
-
-  <div class="grid-2">
-    <div class="card">
-      <h3>📂 1. TO BE BILLED <span class="badge">expected</span></h3>
-      <p style="font-size: 0.8rem; color:#1C5F84;">Claims that SHOULD be billed (source file)</p>
-      <label class="file-label" id="labelSource">
-        📎 Upload Excel (.xlsx, .xls)
-        <input type="file" id="sourceFileInput" accept=".xlsx, .xls">
-      </label>
-      <div id="sourceFileName" class="file-info">No file selected</div>
-      <div id="sourceHeadersInfo" class="headers-info"></div>
-    </div>
-
-    <div class="card">
-      <h3>📂 2. ALREADY BILLED <span class="badge">portal</span></h3>
-      <p style="font-size: 0.8rem; color:#1C5F84;">Claims already present in billing system</p>
-      <label class="file-label" id="labelTarget">
-        📎 Upload Excel (.xlsx, .xls)
-        <input type="file" id="targetFileInput" accept=".xlsx, .xls">
-      </label>
-      <div id="targetFileName" class="file-info">No file selected</div>
-      <div id="targetHeadersInfo" class="headers-info"></div>
+    <div class="header-right">
+      <div class="hbadge">Enterprise</div>
     </div>
   </div>
+</header>
 
+<!-- ════════════════════════════════════════════════════
+     MAIN
+════════════════════════════════════════════════════ -->
+<main>
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-eyebrow">Medical Billing Intelligence</div>
+    <h1>Claim Reconciliation &amp; Name Mismatch Detector</h1>
+    <p>Upload your To-Be-Billed and Already-Billed files. Get instant insight into unbilled claims, extra-billed records, fuzzy name mismatches, and perfectly matched claims.</p>
+  </div>
+
+  <!-- ── Step 1: Upload ── -->
+  <div class="section-title">Step 1 — Upload Files</div>
+  <div class="upload-grid">
+
+    <!-- File A -->
+    <div class="card">
+      <div class="card-pill pill-a">File A · To-Be-Billed</div>
+      <div class="card-title">Claims to Bill</div>
+      <div class="card-desc">Master list of claims that should have been submitted to the portal.</div>
+      <div class="drop-zone" id="dropA">
+        <input type="file" id="inputA" accept=".xlsx,.xls,.csv" />
+        <div class="drop-icon">📋</div>
+        <div class="drop-text"><strong>Click to browse</strong> or drag &amp; drop<br/>.xlsx · .xls · .csv</div>
+      </div>
+      <div class="file-info" id="infoA">
+        <div class="fi-name" id="infoAName"></div>
+        <div class="fi-meta" id="infoAMeta"></div>
+        <div class="fi-tags" id="infoATags"></div>
+      </div>
+    </div>
+
+    <!-- File B -->
+    <div class="card">
+      <div class="card-pill pill-b">File B · Already-Billed</div>
+      <div class="card-title">Portal Claims</div>
+      <div class="card-desc">Claims already submitted and present in the billing portal export.</div>
+      <div class="drop-zone" id="dropB">
+        <input type="file" id="inputB" accept=".xlsx,.xls,.csv" />
+        <div class="drop-icon">🏥</div>
+        <div class="drop-text"><strong>Click to browse</strong> or drag &amp; drop<br/>.xlsx · .xls · .csv</div>
+      </div>
+      <div class="file-info" id="infoB">
+        <div class="fi-name" id="infoBName"></div>
+        <div class="fi-meta" id="infoBMeta"></div>
+        <div class="fi-tags" id="infoBTags"></div>
+      </div>
+    </div>
+
+  </div><!-- /upload-grid -->
+
+  <!-- ── Step 2: Actions ── -->
+  <div class="section-title">Step 2 — Run Comparison</div>
   <div class="action-bar">
-    <button id="compareBtn" class="primary">🔍 COMPARE & DETECT</button>
-    <button id="downloadExcelBtn" disabled>📎 EXPORT RESULTS (EXCEL)</button>
-    <button id="resetBtn" class="secondary">⟳ RESET</button>
+    <button class="btn btn-primary" id="btnCompare" disabled>
+      <svg width="15" height="15" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M9 19l-7-7 7-7M15 5l7 7-7 7"/></svg>
+      Run Comparison
+    </button>
+    <button class="btn btn-ghost" id="btnReset">
+      <svg width="15" height="15" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M1 4v6h6M23 20v-6h-6"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M20.5 9A9 9 0 005.2 5.2L1 9m22 6l-4.2 3.8A9 9 0 013.5 15"/></svg>
+      Reset All
+    </button>
   </div>
 
-  <div id="resultPanel" class="result-panel" style="display: none;">
-    <div class="result-header">
-      <span>✅ Unbilled records (missing in billed file)</span>
-      <span id="unbilledCount" class="count-badge">0 rows</span>
+  <!-- Alerts -->
+  <div class="alert alert-success" id="alertSuccess" role="alert">
+    <span class="alert-icon">✅</span>
+    <span id="alertSuccessMsg"></span>
+  </div>
+  <div class="alert alert-error" id="alertError" role="alert">
+    <span class="alert-icon">❌</span>
+    <span id="alertErrorMsg"></span>
+  </div>
+
+  <!-- Loading -->
+  <div class="loading-wrap" id="loadingWrap">
+    <div class="spinner"></div>
+    <div class="loading-text">Analysing records and detecting name mismatches…</div>
+  </div>
+
+  <!-- ══ RESULTS ══════════════════════════════════════ -->
+  <div class="results-wrap" id="resultsWrap">
+
+    <!-- Summary Stats (4 tiles) -->
+    <div class="section-title">Step 3 — Results Summary</div>
+    <div class="stats-grid">
+      <div class="stat-card warn">
+        <div class="stat-num" id="statUnbilled">0</div>
+        <div class="stat-label">Unbilled</div>
+      </div>
+      <div class="stat-card danger">
+        <div class="stat-num" id="statExtra">0</div>
+        <div class="stat-label">Extra Billed</div>
+      </div>
+      <div class="stat-card success">
+        <div class="stat-num" id="statMatched">0</div>
+        <div class="stat-label">Perfectly Matched</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-num" id="statMismatch">0</div>
+        <div class="stat-label">Name Mismatches</div>
+      </div>
     </div>
-    <div class="table-wrapper" id="unbilledTable"></div>
 
-    <div class="result-header" style="margin-top: 1.8rem;">
-      <span>⚠️ Extra billed records (not present in expected file)</span>
-      <span id="extraCount" class="count-badge">0 rows</span>
+    <hr class="divider" />
+
+    <!-- ── 1. UNBILLED ── -->
+    <div class="result-block">
+      <div class="result-header">
+        <div class="result-title-group">
+          <div class="result-dot" style="background:var(--c-warn)"></div>
+          <div class="result-title">Unbilled Records</div>
+          <span class="result-badge rb-warn" id="badgeUnbilled">0</span>
+        </div>
+        <button class="btn btn-warn btn-sm" id="btnDlUnbilled" disabled>
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          Export Unbilled
+        </button>
+      </div>
+      <div class="table-shell">
+        <div class="table-scroll">
+          <table>
+            <thead class="th-warn">
+              <tr>
+                <th>Facility</th><th>Provider</th>
+                <th>Last Name</th><th>First Name</th>
+                <th>CPT</th><th>DOS</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyUnbilled"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
-    <div class="table-wrapper" id="extraTable"></div>
-  </div>
-  <div class="footer-note">
-    🔍 Matching logic: Facility, Provider, Last Name, First Name, CPT, DOS (exact match, case‑insensitive). <br>
-    📅 DOS always displayed as MM/DD/YYYY · Extra headers are ignored · Columns can be in any order.
-  </div>
-</div>
 
+    <!-- ── 2. EXTRA BILLED ── -->
+    <div class="result-block">
+      <div class="result-header">
+        <div class="result-title-group">
+          <div class="result-dot" style="background:var(--c-danger)"></div>
+          <div class="result-title">Extra Billed Records</div>
+          <span class="result-badge rb-danger" id="badgeExtra">0</span>
+        </div>
+        <button class="btn btn-danger btn-sm" id="btnDlExtra" disabled>
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          Export Extra Billed
+        </button>
+      </div>
+      <div class="table-shell">
+        <div class="table-scroll">
+          <table>
+            <thead class="th-danger">
+              <tr>
+                <th>Facility</th><th>Provider</th>
+                <th>Last Name</th><th>First Name</th>
+                <th>CPT</th><th>DOS</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyExtra"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 3. PERFECTLY MATCHED ── -->
+    <div class="result-block">
+      <div class="result-header">
+        <div class="result-title-group">
+          <div class="result-dot" style="background:var(--c-success)"></div>
+          <div class="result-title">Perfectly Matched Records</div>
+          <span class="result-badge rb-success" id="badgeMatched">0</span>
+        </div>
+        <button class="btn btn-success btn-sm" id="btnDlMatched" disabled>
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          Export Matched
+        </button>
+      </div>
+      <div class="table-shell">
+        <div class="table-scroll">
+          <table>
+            <thead class="th-success">
+              <tr>
+                <th>Facility</th><th>Provider</th>
+                <th>Last Name</th><th>First Name</th>
+                <th>CPT</th><th>DOS</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyMatched"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 4. NAME MISMATCHES ── -->
+    <div class="result-block">
+      <div class="result-header">
+        <div class="result-title-group">
+          <div class="result-dot" style="background:var(--c-purple)"></div>
+          <div class="result-title">Name Mismatch Records</div>
+          <span class="result-badge rb-purple" id="badgeMismatch">0</span>
+        </div>
+        <button class="btn btn-purple btn-sm" id="btnDlMismatch" disabled>
+          <svg width="14" height="14" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          Export Name Mismatches
+        </button>
+      </div>
+      <!-- Info note -->
+      <div style="font-size:0.78rem;color:var(--text-secondary);margin-bottom:10px;padding:0 2px;line-height:1.5;">
+        These records share the same Facility, Provider, CPT, and DOS but have a <strong style="color:var(--c-purple)">name spelling difference</strong> (typo, suffix, apostrophe, extra letter, shortened form). They are counted as matched — this section highlights where a name correction may be needed.
+      </div>
+      <div class="table-shell">
+        <div class="table-scroll">
+          <table>
+            <thead class="th-purple">
+              <tr>
+                <th>Facility</th><th>Provider</th><th>CPT</th><th>DOS</th>
+                <th>Last Name (File A)</th><th>Last Name (File B)</th>
+                <th>First Name (File A)</th><th>First Name (File B)</th>
+                <th>Last Score</th><th>First Score</th>
+                <th>Mismatch Type</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyMismatch"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /results-wrap -->
+
+</main>
+
+<footer>
+  MedReconcile &mdash; Medical Billing Reconciliation Tool &nbsp;·&nbsp;
+  All processing happens locally in your browser. No data is uploaded or transmitted.
+</footer>
+
+<!-- ════════════════════════════════════════════════════
+     JAVASCRIPT
+════════════════════════════════════════════════════ -->
 <script>
-  // ----- CORE FIELDS (ICD removed) -----
-  const TARGET_HEADERS = ["Facility", "Provider", "Last Name", "First Name", "CPT", "DOS"];
+'use strict';
 
-  // ----- DATE HELPERS (US format: MM/DD/YYYY) -----
-  function excelSerialToDate(serial) {
-    const epoch = new Date(1899, 11, 30);
-    return new Date(epoch.getTime() + serial * 86400000);
-  }
+/* ─────────────────────────────────────────────────────────────────
+   CONSTANTS
+───────────────────────────────────────────────────────────────── */
+const REQUIRED_HEADERS = ['facility','provider','last name','first name','cpt','dos'];
+const FUZZY_THRESHOLD  = 0.85;   // 85% similarity for name matching
+const EXACT_THRESHOLD  = 1.0;    // 100% for "perfectly matched" names (no mismatch highlight)
 
-  function isExcelDateNumber(val) {
-    return typeof val === 'number' && val > 0 && val < 100000 && Number.isFinite(val);
-  }
+/* ─────────────────────────────────────────────────────────────────
+   STATE
+───────────────────────────────────────────────────────────────── */
+let fileAData  = null;  // { rows, rawHeaders }
+let fileBData  = null;
+let lastResult = { unbilled:[], extraBilled:[], matched:[], nameMismatch:[] };
 
-  function formatToUSDate(value) {
-    if (!value && value !== 0) return "";
-    let dateObj = null;
-
-    if (typeof value === 'number' && isExcelDateNumber(value)) {
-      dateObj = excelSerialToDate(value);
-    } else if (typeof value === 'string') {
-      const str = value.trim();
-      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(str)) return str;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-        const parts = str.split('-');
-        dateObj = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-      } else {
-        const parsed = new Date(str);
-        if (!isNaN(parsed.getTime())) dateObj = parsed;
-        else if (str.includes('/')) {
-          const parts = str.split('/');
-          if (parts.length === 3 && parseInt(parts[0]) > 12)
-            dateObj = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
-          else if (parts.length === 3)
-            dateObj = new Date(parseInt(parts[2]), parseInt(parts[0]) - 1, parseInt(parts[1]));
-        }
-      }
-    } else if (value instanceof Date) dateObj = value;
-
-    if (dateObj && !isNaN(dateObj.getTime())) {
-      const month = (dateObj.getMonth() + 1).toString().padStart(2, '0');
-      const day = dateObj.getDate().toString().padStart(2, '0');
-      const year = dateObj.getFullYear();
-      return `${month}/${day}/${year}`;
+/* ─────────────────────────────────────────────────────────────────
+   LEVENSHTEIN DISTANCE  (two-row DP, O(n) space)
+───────────────────────────────────────────────────────────────── */
+function levenshteinDistance(a, b) {
+  const m = a.length, n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({length: n + 1}, (_, i) => i);
+  let curr = new Array(n + 1);
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i-1] === b[j-1] ? 0 : 1;
+      curr[j] = Math.min(prev[j]+1, curr[j-1]+1, prev[j-1]+cost);
     }
-    return String(value);
+    [prev, curr] = [curr, prev];
   }
+  return prev[n];
+}
 
-  function normalizeDateCompare(val) {
-    if (!val) return "";
-    let dateObj = null;
-    if (typeof val === 'number' && isExcelDateNumber(val)) dateObj = excelSerialToDate(val);
-    else if (typeof val === 'string') {
-      const s = val.trim();
-      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) {
-        const p = s.split('/');
-        dateObj = new Date(parseInt(p[2]), parseInt(p[0]) - 1, parseInt(p[1]));
-      } else if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
-        const p = s.split('-');
-        dateObj = new Date(parseInt(p[0]), parseInt(p[1]) - 1, parseInt(p[2]));
-      } else {
-        const d = new Date(s);
-        if (!isNaN(d.getTime())) dateObj = d;
-      }
-    }
-    if (dateObj && !isNaN(dateObj.getTime())) {
-      const y = dateObj.getFullYear();
-      const m = (dateObj.getMonth() + 1).toString().padStart(2, '0');
-      const d = dateObj.getDate().toString().padStart(2, '0');
-      return `${y}${m}${d}`;
-    }
-    return String(val).toLowerCase();
-  }
+/* ─────────────────────────────────────────────────────────────────
+   NAME NORMALISATION
+   Order: lowercase → strip suffixes → strip punctuation → collapse spaces
+   Suffixes include generational (Jr, Sr, II, III, IV) and professional
+   (MD, DO, PhD, RN, NP, PA, DDS, DVM, ESQ, DPT, DC, OD, LAC, LCSW, LMFT, CPA, MBA)
+───────────────────────────────────────────────────────────────── */
+const SUFFIX_RE = /\b(jr|sr|ii|iii|iv|md|do|phd|dds|dvm|esq|rn|np|pa|dpt|dc|od|lac|lcsw|lmft|cpa|mba)\b\.?/gi;
 
-  // ----- EXCEL PARSING (auto-detect headers & DOS)-----
-  function parseExcelToRows(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = e => {
-        const data = new Uint8Array(e.target.result);
-        const workbook = XLSX.read(data, { type: 'array' });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rawJson = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: true });
-        if (!rawJson || rawJson.length < 2) reject(new Error("File too empty"));
+function normalizeName(raw) {
+  if (raw === null || raw === undefined) return '';
+  return String(raw)
+    .toLowerCase()
+    .replace(SUFFIX_RE, '')
+    .replace(/[^a-z0-9\s]/g, '')  // strip apostrophes, hyphens, periods, commas
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-        const headersRaw = rawJson[0].map(c => (c === undefined ? "" : String(c).trim()));
-        const standardMap = new Map();
-        for (let std of TARGET_HEADERS) {
-          const found = headersRaw.find(h => h.toLowerCase() === std.toLowerCase());
-          if (found) standardMap.set(std, found);
-        }
+/* Split a normalised name into tokens (words) */
+function nameTokens(normalized) {
+  return normalized.split(' ').filter(t => t.length > 0);
+}
 
-        const allFileHeaders = headersRaw.filter(h => h);
-        const rows = [];
+/* Is this token just a single initial? e.g. "j" */
+function isInitial(tok) { return tok.length === 1; }
 
-        for (let i = 1; i < rawJson.length; i++) {
-          const rowData = rawJson[i];
-          const record = {};
-          let hasData = false;
+/* ─────────────────────────────────────────────────────────────────
+   LEVENSHTEIN-BASED SIMILARITY  (0 → 1)
+───────────────────────────────────────────────────────────────── */
+function levenshteinSimilarity(a, b) {
+  if (a === '' && b === '') return 1;
+  if (a === '' || b === '') return 0;
+  const dist = levenshteinDistance(a, b);
+  return 1 - dist / Math.max(a.length, b.length);
+}
 
-          for (let std of TARGET_HEADERS) {
-            const origCol = standardMap.get(std);
-            if (origCol) {
-              const idx = headersRaw.findIndex(h => h === origCol);
-              let val = (idx !== -1 && idx < rowData.length) ? rowData[idx] : "";
-              if (std === "DOS") {
-                const cellAddr = XLSX.utils.encode_cell({ r: i, c: idx });
-                const cell = sheet[cellAddr];
-                let rawVal = val;
-                if (cell && cell.t === 'n' && typeof cell.v === 'number') rawVal = cell.v;
-                else if (cell && cell.t === 'd') rawVal = cell.v;
-                else if (cell && cell.w) rawVal = cell.w;
-                record.DOS = formatToUSDate(rawVal);
-                if (record.DOS) hasData = true;
-              } else {
-                val = (val === undefined || val === null) ? "" : String(val).trim();
-                record[std] = val;
-                if (val) hasData = true;
-              }
-            } else {
-              record[std] = "";
-            }
-          }
-          if (hasData) rows.push(record);
-        }
-        resolve({ rows, allFileHeaders, missingHeaders: TARGET_HEADERS.filter(h => !standardMap.has(h)) });
-      };
-      reader.onerror = () => reject(new Error("Read error"));
-      reader.readAsArrayBuffer(file);
+/* ─────────────────────────────────────────────────────────────────
+   MULTI-STRATEGY NAME MATCH
+   ─────────────────────────────────────────────────────────────────
+   Strategy 1 – EXACT NORMALISED  (score 1.0)
+     "ROBERT" vs "robert"  → match
+
+   Strategy 2 – LEVENSHTEIN ≥ THRESHOLD  (score = lev similarity)
+     "Smith" vs "Smyth"    → 0.80 → match
+     "Garcia" vs "Garcea"  → 0.86 → match
+
+   Strategy 3 – TOKEN CONTAINMENT  (score 0.92)
+     One name's tokens are a SUBSET of the other's.
+     "SMITH J"  → tokens ["smith","j"]
+     "SMITH"    → tokens ["smith"]
+     Every token in the shorter set must either:
+       a) exactly match a token in the longer set, OR
+       b) be an initial that matches the first letter of a token in the longer set
+     This catches:
+       • "Smith J"  vs "Smith"        (extra initial)
+       • "Mary Ann" vs "Mary"         (extra word)
+       • "Robert L" vs "Robert Lee"   (initial expanding to full name)
+       • "J Smith"  vs "Smith"        (initial + name order)
+
+   Strategy 4 – PRIMARY TOKEN LEVENSHTEIN  (score = lev similarity of longest tokens)
+     Compare the longest token from each name using Levenshtein.
+     Catches cases where the core name is a typo variant and an extra word is present.
+     "Christopher Lee" vs "Chris" → primary tokens "christopher" vs "chris" → 0.73 → still low
+     but "Johnson Jr" vs "Johnsn" → primary "johnson" vs "johnsn" → 0.86 → match
+
+   Returns { matched: boolean, score: number, strategy: string }
+───────────────────────────────────────────────────────────────── */
+function nameMatchResult(raw1, raw2) {
+  const n1 = normalizeName(raw1);
+  const n2 = normalizeName(raw2);
+
+  // Both empty → perfect
+  if (n1 === '' && n2 === '') return { matched: true, score: 1.0, strategy: 'exact' };
+  // One empty → no match
+  if (n1 === '' || n2 === '') return { matched: false, score: 0, strategy: 'none' };
+
+  // Strategy 1: exact normalised
+  if (n1 === n2) return { matched: true, score: 1.0, strategy: 'exact' };
+
+  // Strategy 2: levenshtein on full normalised strings
+  const levScore = levenshteinSimilarity(n1, n2);
+  if (levScore >= FUZZY_THRESHOLD) return { matched: true, score: levScore, strategy: 'fuzzy' };
+
+  // Strategy 3: token containment
+  const t1 = nameTokens(n1);
+  const t2 = nameTokens(n2);
+  const shorter = t1.length <= t2.length ? t1 : t2;
+  const longer  = t1.length <= t2.length ? t2 : t1;
+
+  // Every token in 'shorter' must match something in 'longer'
+  const tokenMatch = shorter.every(shortTok => {
+    return longer.some(longTok => {
+      // Exact token match
+      if (shortTok === longTok) return true;
+      // Initial expansion: "j" matches "john", "james", etc.
+      if (isInitial(shortTok) && longTok.startsWith(shortTok)) return true;
+      // Initial expansion other way: "john" vs "j"
+      if (isInitial(longTok) && shortTok.startsWith(longTok)) return true;
+      // Fuzzy token match (handles typos within individual tokens)
+      if (levenshteinSimilarity(shortTok, longTok) >= FUZZY_THRESHOLD) return true;
+      return false;
     });
+  });
+
+  // Additionally require that the PRIMARY (longest) tokens fuzzy-match each other,
+  // to avoid false positives like "Lee" matching "Robert Lee Smith" when looking for "Johnson"
+  const primaryShort = shorter.reduce((a,b) => a.length >= b.length ? a : b, '');
+  const primaryLong  = longer.reduce((a,b)  => a.length >= b.length ? a : b, '');
+  const primaryScore = levenshteinSimilarity(primaryShort, primaryLong);
+
+  if (tokenMatch && primaryScore >= 0.75) {
+    // Score: blend primary token score with containment bonus
+    const blended = Math.min(0.92, (primaryScore + 0.92) / 2);
+    return { matched: true, score: blended, strategy: 'token-containment' };
   }
 
-  // ----- COMPARE ENGINE -----
-  function getRowKey(row) {
-    return TARGET_HEADERS.map(h => {
-      if (h === "DOS") return normalizeDateCompare(row[h] || "");
-      return (row[h] || "").toLowerCase().trim();
-    }).join("|");
+  // Strategy 4: primary token levenshtein (catches "Smith J" where lev on full string failed)
+  if (primaryScore >= FUZZY_THRESHOLD) {
+    return { matched: true, score: primaryScore, strategy: 'primary-token-fuzzy' };
   }
 
-  function compareDatasets(sourceRows, targetRows) {
-    const targetSet = new Set(targetRows.map(r => getRowKey(r)));
-    const unbilled = sourceRows.filter(r => !targetSet.has(getRowKey(r)));
-    const sourceSet = new Set(sourceRows.map(r => getRowKey(r)));
-    const extra = targetRows.filter(r => !sourceSet.has(getRowKey(r)));
-    return { unbilledRows: unbilled, extraRows: extra };
+  // No match
+  return { matched: false, score: levScore, strategy: 'none' };
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   PUBLIC HELPERS used by comparison engine
+───────────────────────────────────────────────────────────────── */
+
+/** Returns true if two name strings match under any strategy */
+function isFuzzyMatch(n1, n2) {
+  return nameMatchResult(n1, n2).matched;
+}
+
+/** Returns a 0-1 score representing how close the names are */
+function similarityScore(n1, n2) {
+  return nameMatchResult(n1, n2).score;
+}
+
+/** Returns true only when normalised forms are character-for-character identical */
+function isPerfectNameMatch(n1, n2) {
+  return normalizeName(n1) === normalizeName(n2);
+}
+
+/**
+ * Classifies the KIND of name difference for the mismatch report.
+ * Called only when isFuzzyMatch is true but isPerfectNameMatch is false.
+ */
+function classifyMismatch(rawA, rawB) {
+  const nA = normalizeName(rawA);
+  const nB = normalizeName(rawB);
+  const tA = nameTokens(nA);
+  const tB = nameTokens(nB);
+
+  const tags = [];
+
+  // Extra word / middle name / initial
+  if (tA.length !== tB.length) {
+    const longer  = tA.length > tB.length ? tA : tB;
+    const shorter = tA.length > tB.length ? tB : tA;
+    const extra   = longer.filter(lt => !shorter.some(st =>
+      st === lt || isInitial(st) && lt.startsWith(st) || isInitial(lt) && st.startsWith(lt)
+    ));
+    if (extra.length > 0) {
+      const hasInit = extra.some(isInitial);
+      tags.push(hasInit ? 'Extra Initial' : 'Extra Word');
+    }
   }
 
-  // ----- UI STATE -----
-  let sourceData = { rows: [], allFileHeaders: [] };
-  let targetData = { rows: [], allFileHeaders: [] };
-  let comparison = { unbilledRows: [], extraRows: [] };
-  let sourceFileName = "", targetFileName = "";
+  // Spelling / typo on primary tokens
+  const primaryA = tA.reduce((a,b) => a.length >= b.length ? a : b, '');
+  const primaryB = tB.reduce((a,b) => a.length >= b.length ? a : b, '');
+  const ps = levenshteinSimilarity(primaryA, primaryB);
+  if (ps < 1.0 && ps >= 0.75) tags.push('Spelling Variant');
+  else if (ps < 0.75 && ps > 0)  tags.push('Possible Typo');
 
-  // DOM elements
-  const sourceInput = document.getElementById('sourceFileInput');
-  const targetInput = document.getElementById('targetFileInput');
-  const sourceNameSpan = document.getElementById('sourceFileName');
-  const targetNameSpan = document.getElementById('targetFileName');
-  const sourceHeadersSpan = document.getElementById('sourceHeadersInfo');
-  const targetHeadersSpan = document.getElementById('targetHeadersInfo');
-  const compareBtn = document.getElementById('compareBtn');
-  const downloadBtn = document.getElementById('downloadExcelBtn');
-  const resetBtn = document.getElementById('resetBtn');
-  const resultPanel = document.getElementById('resultPanel');
-  const unbilledContainer = document.getElementById('unbilledTable');
-  const extraContainer = document.getElementById('extraTable');
-  const unbilledCountSpan = document.getElementById('unbilledCount');
-  const extraCountSpan = document.getElementById('extraCount');
+  // Suffix difference (one had a suffix that was stripped)
+  const origA = String(rawA||'').toLowerCase();
+  const origB = String(rawB||'').toLowerCase();
+  if (SUFFIX_RE.test(origA) || SUFFIX_RE.test(origB)) {
+    SUFFIX_RE.lastIndex = 0; // reset stateful regex
+    tags.push('Suffix Difference');
+  }
+  SUFFIX_RE.lastIndex = 0;
 
-  function updateFileDisplay() {
-    sourceNameSpan.innerText = sourceFileName || "No file selected";
-    targetNameSpan.innerText = targetFileName || "No file selected";
-    sourceHeadersSpan.innerText = sourceData.allFileHeaders.length ? `📋 Found: ${sourceData.allFileHeaders.slice(0,6).join(', ')}${sourceData.allFileHeaders.length > 6 ? '…' : ''}` : '';
-    targetHeadersSpan.innerText = targetData.allFileHeaders.length ? `📋 Found: ${targetData.allFileHeaders.slice(0,6).join(', ')}${targetData.allFileHeaders.length > 6 ? '…' : ''}` : '';
+  return tags.length > 0 ? tags.join(' · ') : 'Name Difference';
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   DATE UTILITIES
+───────────────────────────────────────────────────────────────── */
+const EXCEL_EPOCH = new Date(Date.UTC(1899, 11, 30)); // Dec 30 1899 (Lotus bug)
+
+function excelSerialToDate(serial) {
+  return new Date(EXCEL_EPOCH.getTime() + (serial - 1) * 86400000);
+}
+
+function formatToUSDate(raw) {
+  if (raw === null || raw === undefined || raw === '') return '';
+
+  if (typeof raw === 'number') {
+    if (raw > 0 && raw < 3000000) {
+      const d = excelSerialToDate(raw);
+      if (!isNaN(d.getTime())) {
+        const mm = String(d.getUTCMonth()+1).padStart(2,'0');
+        const dd = String(d.getUTCDate()).padStart(2,'0');
+        return `${mm}/${dd}/${d.getUTCFullYear()}`;
+      }
+    }
+    return String(raw);
   }
 
-  function renderTables() {
-    const unbilled = comparison.unbilledRows;
-    const extra = comparison.extraRows;
-    unbilledCountSpan.innerText = `${unbilled.length} row${unbilled.length !== 1 ? 's' : ''}`;
-    extraCountSpan.innerText = `${extra.length} row${extra.length !== 1 ? 's' : ''}`;
+  const s = String(raw).trim();
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) {
+    const [mo,dy,yr] = s.split('/');
+    return `${mo.padStart(2,'0')}/${dy.padStart(2,'0')}/${yr}`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return `${String(d.getUTCMonth()+1).padStart(2,'0')}/${String(d.getUTCDate()).padStart(2,'0')}/${d.getUTCFullYear()}`;
+  }
+  if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(s)) {
+    const [mo,dy,yr] = s.split('-');
+    return `${mo.padStart(2,'0')}/${dy.padStart(2,'0')}/${yr}`;
+  }
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) return `${String(d.getUTCMonth()+1).padStart(2,'0')}/${String(d.getUTCDate()).padStart(2,'0')}/${d.getUTCFullYear()}`;
+  return s;
+}
 
-    const buildHTML = (rows) => {
-      if (!rows.length) return '<div class="empty-state">✨ No records to display</div>';
-      let html = '<table><thead></tr>';
-      TARGET_HEADERS.forEach(h => html += `<th>${escapeHtml(h)}</th>`);
-      html += '</thead><tbody>';
-      rows.forEach(row => {
-        html += '<tr>';
-        TARGET_HEADERS.forEach(h => {
-          let val = row[h] !== undefined ? row[h] : '';
-          if (h === "DOS") val = formatToUSDate(val);
-          html += `<td>${escapeHtml(val.substring(0, 80))}</td>`;
-        });
-        html += '</tr>';
-      });
-      html += '</tbody></table>';
-      return html;
+/* ─────────────────────────────────────────────────────────────────
+   HEADER MAPPING  (by NAME, not position — handles jumbled columns)
+───────────────────────────────────────────────────────────────── */
+const ALIASES = {
+  'facility': 'facility',
+  'provider': 'provider',
+  'last name': 'last name', 'lastname': 'last name', 'last_name': 'last name', 'lname': 'last name',
+  'first name': 'first name', 'firstname': 'first name', 'first_name': 'first name', 'fname': 'first name',
+  'cpt': 'cpt', 'cpt code': 'cpt', 'cptcode': 'cpt', 'procedure': 'cpt', 'procedure code': 'cpt',
+  'dos': 'dos', 'date of service': 'dos', 'dateofservice': 'dos',
+  'service date': 'dos', 'servicedate': 'dos', 'date': 'dos',
+};
+
+function buildHeaderMap(rawHeaders) {
+  const map = {};     // rawHeader → canonical
+  const found = new Set();
+  for (const raw of rawHeaders) {
+    const key = raw.toLowerCase().trim();
+    if (ALIASES[key] && !found.has(ALIASES[key])) {
+      map[raw] = ALIASES[key];
+      found.add(ALIASES[key]);
+    }
+  }
+  const missing = REQUIRED_HEADERS.filter(h => !found.has(h));
+  return { map, missing };
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   EXCEL PARSER
+───────────────────────────────────────────────────────────────── */
+function parseExcelToRows(buffer, filename) {
+  try {
+    const wb = XLSX.read(buffer, { type:'array', cellDates:false });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const raw = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:'' });
+
+    if (!raw.length) return { rows:[], rawHeaders:[], error:'File is empty.' };
+
+    const rawHeaders = raw[0].map(h => String(h).trim());
+    console.log(`[${filename}] Headers:`, rawHeaders);
+
+    const { map, missing } = buildHeaderMap(rawHeaders);
+    if (missing.length) return {
+      rows:[], rawHeaders,
+      error:`Missing required columns: ${missing.map(h=>`"${h}"`).join(', ')}. Found: ${rawHeaders.join(', ')}`
     };
 
-    unbilledContainer.innerHTML = buildHTML(unbilled);
-    extraContainer.innerHTML = buildHTML(extra);
-    resultPanel.style.display = "block";
+    const rows = [];
+    for (let i = 1; i < raw.length; i++) {
+      const r = raw[i];
+      if (r.every(c => c==='' || c===null || c===undefined)) continue;
+      const rec = {};
+      rawHeaders.forEach((hdr, idx) => {
+        const can = map[hdr];
+        if (!can) return;
+        let val = r[idx];
+        rec[can] = can === 'dos' ? formatToUSDate(val)
+                                 : (val===null||val===undefined ? '' : String(val).trim());
+      });
+      rows.push(rec);
+    }
+
+    console.log(`[${filename}] ${rows.length} rows. Sample:`, rows[0]);
+    return { rows, rawHeaders };
+
+  } catch(err) {
+    console.error('parseExcelToRows:', err);
+    return { rows:[], rawHeaders:[], error:`Parse failed: ${err.message}` };
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   COMPARISON ENGINE
+   Returns: { unbilled, extraBilled, matched, nameMismatch }
+
+   A "name mismatch" is a record that:
+     - Passes exact match on Facility + Provider + CPT + DOS
+     - Passes fuzzy match on Last Name AND First Name (≥ 0.85)
+     - BUT the normalised names are NOT identical (there IS a difference)
+     → counted as matched, but also logged for review
+───────────────────────────────────────────────────────────────── */
+function exact(v) { return String(v||'').toLowerCase().trim(); }
+
+function compareDatasets(rowsA, rowsB) {
+  const unbilled     = [];
+  const extraBilled  = [];
+  const matched      = [];
+  const nameMismatch = [];
+  const bMatched     = new Set();
+
+  for (const recA of rowsA) {
+    let matchIdx  = -1;
+    let matchRecB = null;
+    let matchLastResult  = null;
+    let matchFirstResult = null;
+
+    for (let bi = 0; bi < rowsB.length; bi++) {
+      if (bMatched.has(bi)) continue;
+      const recB = rowsB[bi];
+
+      // ── Exact match: Facility, Provider, CPT, DOS ──────────────────
+      if (
+        exact(recA['facility']) !== exact(recB['facility']) ||
+        exact(recA['provider']) !== exact(recB['provider']) ||
+        exact(recA['cpt'])      !== exact(recB['cpt'])      ||
+        exact(recA['dos'])      !== exact(recB['dos'])
+      ) continue;
+
+      // ── Multi-strategy name match ───────────────────────────────────
+      const lastRes  = nameMatchResult(recA['last name'],  recB['last name']);
+      const firstRes = nameMatchResult(recA['first name'], recB['first name']);
+
+      if (!lastRes.matched || !firstRes.matched) continue;
+
+      matchIdx        = bi;
+      matchRecB       = recB;
+      matchLastResult  = lastRes;
+      matchFirstResult = firstRes;
+      break;
+    }
+
+    if (matchIdx !== -1) {
+      bMatched.add(matchIdx);
+      matched.push({ ...recA });
+
+      // ── Flag any name difference as a mismatch entry ────────────────
+      const lastPerfect  = isPerfectNameMatch(recA['last name'],  matchRecB['last name']);
+      const firstPerfect = isPerfectNameMatch(recA['first name'], matchRecB['first name']);
+
+      if (!lastPerfect || !firstPerfect) {
+        // Field-level mismatch type labels
+        const parts = [];
+        if (!lastPerfect)  parts.push(`Last Name [${classifyMismatch(recA['last name'],  matchRecB['last name'])}]`);
+        if (!firstPerfect) parts.push(`First Name [${classifyMismatch(recA['first name'], matchRecB['first name'])}]`);
+
+        nameMismatch.push({
+          facility:     recA['facility'],
+          provider:     recA['provider'],
+          cpt:          recA['cpt'],
+          dos:          recA['dos'],
+          lastA:        recA['last name'],
+          lastB:        matchRecB['last name'],
+          firstA:       recA['first name'],
+          firstB:       matchRecB['first name'],
+          lastScore:    matchLastResult.score,
+          firstScore:   matchFirstResult.score,
+          lastStrategy:  matchLastResult.strategy,
+          firstStrategy: matchFirstResult.strategy,
+          mismatchType: parts.join(' + '),
+        });
+
+        console.log(`Name mismatch: Last="${recA['last name']}"↔"${matchRecB['last name']}" `+
+          `(${matchLastResult.strategy} ${(matchLastResult.score*100).toFixed(0)}%) | `+
+          `First="${recA['first name']}"↔"${matchRecB['first name']}" `+
+          `(${matchFirstResult.strategy} ${(matchFirstResult.score*100).toFixed(0)}%)`);
+      }
+
+    } else {
+      unbilled.push({ ...recA });
+    }
   }
 
-  function exportToExcel() {
-    if (!comparison.unbilledRows.length && !comparison.extraRows.length) {
-      alert("No data to export. Run comparison first.");
-      return;
-    }
-    const exportUnbill = comparison.unbilledRows.map(r => ({ ...r, DOS: formatToUSDate(r.DOS) }));
-    const exportExtra = comparison.extraRows.map(r => ({ ...r, DOS: formatToUSDate(r.DOS) }));
+  // Extra billed = in B but never matched from A
+  for (let bi = 0; bi < rowsB.length; bi++) {
+    if (!bMatched.has(bi)) extraBilled.push({ ...rowsB[bi] });
+  }
+
+  console.log(`Results → matched:${matched.length} unbilled:${unbilled.length} `+
+    `extraBilled:${extraBilled.length} nameMismatch:${nameMismatch.length}`);
+  return { unbilled, extraBilled, matched, nameMismatch };
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   TABLE RENDERERS
+───────────────────────────────────────────────────────────────── */
+const STANDARD_FIELDS = ['facility','provider','last name','first name','cpt','dos'];
+
+function escapeHtml(s) {
+  return String(s||'')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function renderStandardTable(tbody, rows) {
+  tbody.innerHTML = '';
+  if (!rows.length) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="6">No records in this category</td></tr>`;
+    return;
+  }
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = STANDARD_FIELDS.map(f => `<td>${escapeHtml(r[f]||'')}</td>`).join('');
+    tbody.appendChild(tr);
+  }
+}
+
+function scoreClass(s) {
+  if (s >= 0.95) return 'high';
+  if (s >= 0.85) return 'med';
+  return 'low';
+}
+
+function scoreBarColor(s) {
+  if (s >= 0.95) return 'var(--c-success)';
+  if (s >= 0.85) return 'var(--c-warn)';
+  return 'var(--c-danger)';
+}
+
+function renderMismatchTable(tbody, rows) {
+  tbody.innerHTML = '';
+  if (!rows.length) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="11">No name mismatches detected — all matched names are identical after normalization</td></tr>`;
+    return;
+  }
+  for (const r of rows) {
+    const lsPct = Math.round(r.lastScore  * 100);
+    const fsPct = Math.round(r.firstScore * 100);
+    const lsCls = scoreClass(r.lastScore);
+    const fsCls = scoreClass(r.firstScore);
+    const lsColor = scoreBarColor(r.lastScore);
+    const fsColor = scoreBarColor(r.firstScore);
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${escapeHtml(r.facility)}</td>
+      <td>${escapeHtml(r.provider)}</td>
+      <td>${escapeHtml(r.cpt)}</td>
+      <td>${escapeHtml(r.dos)}</td>
+      <td class="cell-original">${escapeHtml(r.lastA)}</td>
+      <td class="cell-found">${escapeHtml(r.lastB)}</td>
+      <td class="cell-original">${escapeHtml(r.firstA)}</td>
+      <td class="cell-found">${escapeHtml(r.firstB)}</td>
+      <td>
+        <div class="score-bar-wrap">
+          <span class="cell-score ${lsCls}">${lsPct}%</span>
+          <div class="score-bar-bg">
+            <div class="score-bar-fill" style="width:${lsPct}%;background:${lsColor}"></div>
+          </div>
+        </div>
+      </td>
+      <td>
+        <div class="score-bar-wrap">
+          <span class="cell-score ${fsCls}">${fsPct}%</span>
+          <div class="score-bar-bg">
+            <div class="score-bar-fill" style="width:${fsPct}%;background:${fsColor}"></div>
+          </div>
+        </div>
+      </td>
+      <td><span class="result-badge rb-purple" style="font-size:0.7rem">${escapeHtml(r.mismatchType)}</span></td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   EXCEL EXPORTS
+───────────────────────────────────────────────────────────────── */
+function exportStandard(rows, filename) {
+  try {
+    const headers = ['Facility','Provider','Last Name','First Name','CPT','DOS'];
+    const data = [headers, ...rows.map(r => [
+      r['facility']||'', r['provider']||'',
+      r['last name']||'', r['first name']||'',
+      r['cpt']||'', r['dos']||''
+    ])];
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    ws['!cols'] = [{wch:18},{wch:20},{wch:16},{wch:16},{wch:10},{wch:14}];
     const wb = XLSX.utils.book_new();
-    const ws1 = XLSX.utils.json_to_sheet(exportUnbill, { header: TARGET_HEADERS });
-    const ws2 = XLSX.utils.json_to_sheet(exportExtra, { header: TARGET_HEADERS });
-    XLSX.utils.book_append_sheet(wb, ws1, "Unbilled_Records");
-    XLSX.utils.book_append_sheet(wb, ws2, "Extra_Billed_Records");
-    XLSX.writeFile(wb, `billing_reconciliation_${new Date().toISOString().slice(0,19).replace(/:/g, '-')}.xlsx`);
-  }
+    XLSX.utils.book_append_sheet(wb, ws, 'Records');
+    saveAs(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/octet-stream'}), `${filename}.xlsx`);
+  } catch(e) { console.error(e); showError('Export failed: '+e.message); }
+}
 
-  async function performCompare() {
-    if (!sourceData.rows.length || !targetData.rows.length) {
-      alert("Please upload both Excel files before comparing.");
+function exportMismatch(rows, filename) {
+  try {
+    const headers = [
+      'Facility','Provider','CPT','DOS',
+      'Last Name (File A)','Last Name (File B)',
+      'First Name (File A)','First Name (File B)',
+      'Last Name Similarity %','First Name Similarity %',
+      'Mismatch Type'
+    ];
+    const data = [headers, ...rows.map(r => [
+      r.facility, r.provider, r.cpt, r.dos,
+      r.lastA, r.lastB,
+      r.firstA, r.firstB,
+      (r.lastScore  * 100).toFixed(1)+'%',
+      (r.firstScore * 100).toFixed(1)+'%',
+      r.mismatchType
+    ])];
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    ws['!cols'] = [
+      {wch:18},{wch:20},{wch:8},{wch:14},
+      {wch:18},{wch:18},{wch:18},{wch:18},
+      {wch:20},{wch:22},{wch:18}
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Name Mismatches');
+    saveAs(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/octet-stream'}), `${filename}.xlsx`);
+  } catch(e) { console.error(e); showError('Export failed: '+e.message); }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   UI HELPERS
+───────────────────────────────────────────────────────────────── */
+function showError(msg) {
+  const el = document.getElementById('alertError');
+  document.getElementById('alertErrorMsg').textContent = msg;
+  el.classList.add('show');
+  document.getElementById('alertSuccess').classList.remove('show');
+  el.scrollIntoView({ behavior:'smooth', block:'center' });
+}
+function showSuccess(msg) {
+  document.getElementById('alertSuccessMsg').textContent = msg;
+  document.getElementById('alertSuccess').classList.add('show');
+  document.getElementById('alertError').classList.remove('show');
+}
+function clearAlerts() {
+  document.getElementById('alertSuccess').classList.remove('show');
+  document.getElementById('alertError').classList.remove('show');
+}
+function setLoading(on) {
+  document.getElementById('loadingWrap').classList.toggle('show', on);
+  document.getElementById('btnCompare').disabled = on || !(fileAData && fileBData);
+}
+function updateCompareBtn() {
+  document.getElementById('btnCompare').disabled = !(fileAData && fileBData);
+}
+
+function showFileInfo(slot, file, rowCount, headers) {
+  document.getElementById(`info${slot}Name`).textContent = `📁 ${file.name}`;
+  document.getElementById(`info${slot}Meta`).textContent = `${rowCount} data row${rowCount!==1?'s':''} · ${(file.size/1024).toFixed(1)} KB`;
+  document.getElementById(`info${slot}Tags`).innerHTML =
+    'Columns detected: ' + headers.map(h => `<span>${escapeHtml(h)}</span>`).join('');
+  document.getElementById(`info${slot}`).classList.add('show');
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   FILE UPLOAD HANDLER
+───────────────────────────────────────────────────────────────── */
+function handleUpload(file, slot) {
+  clearAlerts();
+  if (!file) return;
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (!['xlsx','xls','csv'].includes(ext)) {
+    showError(`File ${slot}: Invalid type ".${ext}". Please upload .xlsx, .xls, or .csv.`);
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = e => {
+    const res = parseExcelToRows(e.target.result, file.name);
+    if (res.error) {
+      showError(`File ${slot}: ${res.error}`);
+      slot==='A' ? (fileAData=null) : (fileBData=null);
+      updateCompareBtn();
       return;
     }
-    comparison = compareDatasets(sourceData.rows, targetData.rows);
-    renderTables();
-    downloadBtn.disabled = false;
-  }
+    if (!res.rows.length) { showError(`File ${slot}: No valid data rows found.`); return; }
+    slot==='A' ? (fileAData=res) : (fileBData=res);
+    showFileInfo(slot, file, res.rows.length, res.rawHeaders);
+    updateCompareBtn();
+  };
+  reader.onerror = () => showError(`Failed to read File ${slot}.`);
+  reader.readAsArrayBuffer(file);
+}
 
-  function resetEverything() {
-    sourceData = { rows: [], allFileHeaders: [] };
-    targetData = { rows: [], allFileHeaders: [] };
-    comparison = { unbilledRows: [], extraRows: [] };
-    sourceFileName = "";
-    targetFileName = "";
-    sourceInput.value = "";
-    targetInput.value = "";
-    updateFileDisplay();
-    downloadBtn.disabled = true;
-    resultPanel.style.display = "none";
-  }
+/* ─────────────────────────────────────────────────────────────────
+   DRAG & DROP
+───────────────────────────────────────────────────────────────── */
+function setupDrop(dropId, inputId, slot) {
+  const drop  = document.getElementById(dropId);
+  const input = document.getElementById(inputId);
+  input.addEventListener('change', () => { if (input.files[0]) handleUpload(input.files[0], slot); });
+  drop.addEventListener('dragover',  e => { e.preventDefault(); drop.classList.add('drag-over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('drag-over'));
+  drop.addEventListener('drop', e => {
+    e.preventDefault();
+    drop.classList.remove('drag-over');
+    if (e.dataTransfer.files[0]) handleUpload(e.dataTransfer.files[0], slot);
+  });
+}
 
-  // --- load handlers ---
-  async function loadFile(file, isSource) {
-    if (!file) return;
+/* ─────────────────────────────────────────────────────────────────
+   COMPARE
+───────────────────────────────────────────────────────────────── */
+document.getElementById('btnCompare').addEventListener('click', () => {
+  if (!fileAData || !fileBData) { showError('Please upload both files first.'); return; }
+  clearAlerts();
+  setLoading(true);
+  document.getElementById('resultsWrap').classList.remove('show');
+
+  setTimeout(() => {
     try {
-      const parsed = await parseExcelToRows(file);
-      if (isSource) {
-        sourceData = { rows: parsed.rows, allFileHeaders: parsed.allFileHeaders };
-        sourceFileName = file.name;
-      } else {
-        targetData = { rows: parsed.rows, allFileHeaders: parsed.allFileHeaders };
-        targetFileName = file.name;
-      }
-      updateFileDisplay();
-      if ((isSource ? sourceData.rows : targetData.rows).length === 0) {
-        alert(`Warning: No valid rows extracted. Required columns: ${TARGET_HEADERS.join(", ")}`);
-      }
-    } catch (err) {
-      alert("Error reading file: " + err.message);
-      if (isSource) {
-        sourceData = { rows: [], allFileHeaders: [] };
-        sourceFileName = "";
-        sourceInput.value = "";
-      } else {
-        targetData = { rows: [], allFileHeaders: [] };
-        targetFileName = "";
-        targetInput.value = "";
-      }
-      updateFileDisplay();
+      const res = compareDatasets(fileAData.rows, fileBData.rows);
+      lastResult = res;
+
+      // Stats
+      document.getElementById('statUnbilled').textContent = res.unbilled.length;
+      document.getElementById('statExtra').textContent     = res.extraBilled.length;
+      document.getElementById('statMatched').textContent   = res.matched.length;
+      document.getElementById('statMismatch').textContent  = res.nameMismatch.length;
+      document.getElementById('badgeUnbilled').textContent = res.unbilled.length;
+      document.getElementById('badgeExtra').textContent    = res.extraBilled.length;
+      document.getElementById('badgeMatched').textContent  = res.matched.length;
+      document.getElementById('badgeMismatch').textContent = res.nameMismatch.length;
+
+      // Tables
+      renderStandardTable(document.getElementById('tbodyUnbilled'), res.unbilled);
+      renderStandardTable(document.getElementById('tbodyExtra'),    res.extraBilled);
+      renderStandardTable(document.getElementById('tbodyMatched'),  res.matched);
+      renderMismatchTable(document.getElementById('tbodyMismatch'), res.nameMismatch);
+
+      // Download buttons
+      document.getElementById('btnDlUnbilled').disabled  = res.unbilled.length === 0;
+      document.getElementById('btnDlExtra').disabled     = res.extraBilled.length === 0;
+      document.getElementById('btnDlMatched').disabled   = res.matched.length === 0;
+      document.getElementById('btnDlMismatch').disabled  = res.nameMismatch.length === 0;
+
+      document.getElementById('resultsWrap').classList.add('show');
+      showSuccess(
+        `Comparison complete — ${res.matched.length} matched · ${res.unbilled.length} unbilled · ` +
+        `${res.extraBilled.length} extra billed · ${res.nameMismatch.length} name mismatch${res.nameMismatch.length!==1?'es':''} detected.`
+      );
+      document.getElementById('resultsWrap').scrollIntoView({ behavior:'smooth' });
+
+    } catch(err) {
+      console.error('Compare error:', err);
+      showError('Comparison failed: ' + err.message);
+    } finally {
+      setLoading(false);
     }
-  }
+  }, 60);
+});
 
-  sourceInput.addEventListener('change', e => loadFile(e.target.files[0], true));
-  targetInput.addEventListener('change', e => loadFile(e.target.files[0], false));
-  compareBtn.addEventListener('click', performCompare);
-  downloadBtn.addEventListener('click', exportToExcel);
-  resetBtn.addEventListener('click', resetEverything);
+/* ─────────────────────────────────────────────────────────────────
+   RESET
+───────────────────────────────────────────────────────────────── */
+document.getElementById('btnReset').addEventListener('click', () => {
+  fileAData = fileBData = null;
+  lastResult = { unbilled:[], extraBilled:[], matched:[], nameMismatch:[] };
+  ['inputA','inputB'].forEach(id => document.getElementById(id).value = '');
+  ['infoA','infoB'].forEach(id => document.getElementById(id).classList.remove('show'));
+  clearAlerts();
+  document.getElementById('resultsWrap').classList.remove('show');
+  updateCompareBtn();
+  window.scrollTo({ top:0, behavior:'smooth' });
+});
 
-  function escapeHtml(str) {
-    if (!str) return '';
-    return str.replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]));
-  }
+/* ─────────────────────────────────────────────────────────────────
+   DOWNLOAD BUTTONS
+───────────────────────────────────────────────────────────────── */
+document.getElementById('btnDlUnbilled').addEventListener('click',
+  () => exportStandard(lastResult.unbilled, 'unbilled_records'));
+document.getElementById('btnDlExtra').addEventListener('click',
+  () => exportStandard(lastResult.extraBilled, 'extra_billed_records'));
+document.getElementById('btnDlMatched').addEventListener('click',
+  () => exportStandard(lastResult.matched, 'matched_records'));
+document.getElementById('btnDlMismatch').addEventListener('click',
+  () => exportMismatch(lastResult.nameMismatch, 'name_mismatch_records'));
 
-  resetEverything();
+/* ─────────────────────────────────────────────────────────────────
+   INIT
+───────────────────────────────────────────────────────────────── */
+setupDrop('dropA','inputA','A');
+setupDrop('dropB','inputB','B');
+console.log('MedReconcile v2 ready. FUZZY_THRESHOLD:', FUZZY_THRESHOLD);
 </script>
 </body>
 </html>
