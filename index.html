@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MedReconcile — Billing Reconciliation Tool</title>
+  <title>MEDMECS Billing Reconciler</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
@@ -640,8 +640,8 @@
         </defs>
       </svg>
       <div>
-        <div class="logo-name">MedReconcile</div>
-        <div class="logo-sub">Billing Reconciliation</div>
+        <div class="logo-name">MEDMECS</div>
+        <div class="logo-sub">Billing Reconciler</div>
       </div>
     </div>
     <div class="header-right">
@@ -657,9 +657,9 @@
 
   <!-- Hero -->
   <div class="hero">
-    <div class="hero-eyebrow">Medical Billing Intelligence</div>
-    <h1>Claim Reconciliation &amp; Name Mismatch Detector</h1>
-    <p>Upload your To-Be-Billed and Already-Billed files. Get instant insight into unbilled claims, extra-billed records, fuzzy name mismatches, and perfectly matched claims.</p>
+    <div class="hero-eyebrow">MEDMECS Billing Intelligence</div>
+    <h1>Billing Reconciler &amp; Name Mismatch Detector</h1>
+    <p>Upload your To-Be-Billed and Already-Billed files. Instantly identify unbilled claims (with ICD &amp; DOB), extra-billed records, fuzzy name mismatches, and perfectly matched claims.</p>
   </div>
 
   <!-- ── Step 1: Upload ── -->
@@ -778,6 +778,7 @@
                 <th>Facility</th><th>Provider</th>
                 <th>Last Name</th><th>First Name</th>
                 <th>CPT</th><th>DOS</th>
+                <th>ICD</th><th>DOB</th>
               </tr>
             </thead>
             <tbody id="tbodyUnbilled"></tbody>
@@ -884,7 +885,7 @@
 </main>
 
 <footer>
-  MedReconcile &mdash; Medical Billing Reconciliation Tool &nbsp;·&nbsp;
+  MEDMECS Billing Reconciler &nbsp;·&nbsp;
   All processing happens locally in your browser. No data is uploaded or transmitted.
 </footer>
 
@@ -898,6 +899,8 @@
    CONSTANTS
 ───────────────────────────────────────────────────────────────── */
 const REQUIRED_HEADERS = ['facility','provider','last name','first name','cpt','dos'];
+// ICD and DOB are optional passthrough columns — captured if present, never compared
+const OPTIONAL_HEADERS = ['icd','dob'];
 const FUZZY_THRESHOLD  = 0.85;   // 85% similarity for name matching
 const EXACT_THRESHOLD  = 1.0;    // 100% for "perfectly matched" names (no mismatch highlight)
 
@@ -1118,43 +1121,203 @@ function classifyMismatch(rawA, rawB) {
 
 /* ─────────────────────────────────────────────────────────────────
    DATE UTILITIES
-───────────────────────────────────────────────────────────────── */
-const EXCEL_EPOCH = new Date(Date.UTC(1899, 11, 30)); // Dec 30 1899 (Lotus bug)
+   ─────────────────────────────────────────────────────────────────
+   ROOT CAUSE OF WRONG DATES:
+     • new Date("06/01/2026") is parsed as LOCAL time midnight.
+       When .getUTCDate() is called, timezone offset shifts the day back.
+     • new Date("2026-06-01") is parsed as UTC midnight — correct with
+       getUTC*, but wrong with getDate* in negative-offset timezones.
 
-function excelSerialToDate(serial) {
-  return new Date(EXCEL_EPOCH.getTime() + (serial - 1) * 86400000);
+   SOLUTION:
+     • NEVER use new Date() for any date we display or compare.
+     • Excel serial numbers → convert via pure integer arithmetic (no Date).
+     • All string formats → extract MM, DD, YYYY by string splitting only.
+     • Output is always a plain "MM/DD/YYYY" string built from those parts.
+───────────────────────────────────────────────────────────────── */
+
+/**
+ * Converts an Excel serial date number to { mm, dd, yyyy } parts.
+ *
+ * Uses anchor-based day arithmetic — pure integer math, zero timezone risk.
+ * Anchor: Excel serial 45658 = January 1, 2025 (verified against Excel).
+ *
+ * Excel Lotus-1-2-3 bug: serial 60 = phantom Feb 29 1900 (never existed).
+ * All serials ≥ 61 are shifted by 1 to compensate.
+ */
+function isLeapYear(y) {
+  return (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
+}
+function daysInMonth(m, y) {
+  return [0,31,isLeapYear(y)?29:28,31,30,31,30,31,31,30,31,30,31][m];
 }
 
+const ANCHOR_SERIAL = 45658;  // Jan 1 2025 in Excel
+const ANCHOR_Y = 2025, ANCHOR_M = 1, ANCHOR_D = 1;
+
+function excelSerialToParts(serial) {
+  let s = Math.round(serial);
+  if (s < 1) return null;
+  // Return phantom leap day as-is
+  if (s === 60) return { mm: '02', dd: '29', yyyy: '1900' };
+  // Remove the phantom Feb 29 1900 (Lotus bug correction)
+  if (s >= 61) s -= 1;
+
+  // Offset in days from the anchor date
+  const offset = s - (ANCHOR_SERIAL - 1);
+
+  let y = ANCHOR_Y, m = ANCHOR_M, d = ANCHOR_D;
+  let rem = offset;
+
+  if (rem > 0) {
+    // Walk forward day-by-day in month chunks
+    while (rem > 0) {
+      const daysLeft = daysInMonth(m, y) - d + 1; // remaining days in current month
+      if (rem < daysLeft) {
+        d += rem;
+        rem = 0;
+      } else {
+        rem -= daysLeft;
+        m++;
+        if (m > 12) { m = 1; y++; }
+        d = 1;
+      }
+    }
+  } else if (rem < 0) {
+    // Walk backward
+    rem = -rem;
+    while (rem > 0) {
+      if (rem < d) {
+        d -= rem;
+        rem = 0;
+      } else {
+        rem -= d;
+        m--;
+        if (m < 1) { m = 12; y--; }
+        d = daysInMonth(m, y);
+      }
+    }
+  }
+
+  return {
+    mm:   String(m).padStart(2, '0'),
+    dd:   String(d).padStart(2, '0'),
+    yyyy: String(y),
+  };
+}
+
+/**
+ * Validates that a MM/DD/YYYY triplet is a real calendar date.
+ */
+function isValidDateParts(mm, dd, yyyy) {
+  const m = parseInt(mm, 10);
+  const d = parseInt(dd, 10);
+  const y = parseInt(yyyy, 10);
+  if (m < 1 || m > 12 || d < 1 || y < 1800 || y > 2200) return false;
+  const daysInMonth = [0,31,28,31,30,31,30,31,31,30,31,30,31];
+  if (m === 2) {
+    const leap = (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
+    if (d > (leap ? 29 : 28)) return false;
+  } else if (d > daysInMonth[m]) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Master date formatter — accepts ANY of the following and returns MM/DD/YYYY:
+ *   • Excel serial number (number type)  e.g. 45678
+ *   • MM/DD/YYYY string                  e.g. "06/01/2026"  ← PRIMARY FORMAT
+ *   • M/D/YYYY string                    e.g. "6/1/2026"
+ *   • YYYY-MM-DD string                  e.g. "2026-06-01"
+ *   • MM-DD-YYYY string                  e.g. "06-01-2026"
+ *   • DD/MM/YYYY string (auto-detected)  e.g. "01/06/2026" (only if MM > 12)
+ *
+ * NEVER calls new Date() — zero timezone risk.
+ */
 function formatToUSDate(raw) {
   if (raw === null || raw === undefined || raw === '') return '';
 
+  // ── CASE 1: Excel serial number ──────────────────────────────────
   if (typeof raw === 'number') {
-    if (raw > 0 && raw < 3000000) {
-      const d = excelSerialToDate(raw);
-      if (!isNaN(d.getTime())) {
-        const mm = String(d.getUTCMonth()+1).padStart(2,'0');
-        const dd = String(d.getUTCDate()).padStart(2,'0');
-        return `${mm}/${dd}/${d.getUTCFullYear()}`;
-      }
-    }
-    return String(raw);
+    if (!Number.isFinite(raw) || raw <= 0 || raw > 2958465) return ''; // > year 9999
+    const parts = excelSerialToParts(raw);
+    if (!parts) return '';
+    if (!isValidDateParts(parts.mm, parts.dd, parts.yyyy)) return String(raw);
+    return `${parts.mm}/${parts.dd}/${parts.yyyy}`;
   }
 
   const s = String(raw).trim();
-  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) {
-    const [mo,dy,yr] = s.split('/');
-    return `${mo.padStart(2,'0')}/${dy.padStart(2,'0')}/${yr}`;
+  if (!s) return '';
+
+  // ── CASE 2: Already a number string (serial stored as text) ─────
+  if (/^\d{4,6}$/.test(s)) {
+    const num = parseInt(s, 10);
+    if (num > 1000 && num < 2958466) {
+      const parts = excelSerialToParts(num);
+      if (parts && isValidDateParts(parts.mm, parts.dd, parts.yyyy)) {
+        return `${parts.mm}/${parts.dd}/${parts.yyyy}`;
+      }
+    }
   }
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    const d = new Date(s);
-    if (!isNaN(d.getTime())) return `${String(d.getUTCMonth()+1).padStart(2,'0')}/${String(d.getUTCDate()).padStart(2,'0')}/${d.getUTCFullYear()}`;
+
+  // ── CASE 3: MM/DD/YYYY or M/D/YYYY  (PRIMARY — most common) ────
+  // Split on "/" — extract parts directly, NO Date constructor.
+  if (s.includes('/')) {
+    const parts = s.split('/');
+    if (parts.length === 3) {
+      const [p1, p2, p3] = parts.map(x => x.trim());
+      // Detect YYYY/MM/DD  (p1 is 4-digit year)
+      if (p1.length === 4 && /^\d{4}$/.test(p1)) {
+        const mm = p2.padStart(2,'0'), dd = p3.padStart(2,'0'), yyyy = p1;
+        if (isValidDateParts(mm, dd, yyyy)) return `${mm}/${dd}/${yyyy}`;
+      }
+      // Standard MM/DD/YYYY
+      const mm = p1.padStart(2,'0'), dd = p2.padStart(2,'0'), yyyy = p3;
+      if (/^\d{4}$/.test(yyyy) && isValidDateParts(mm, dd, yyyy)) {
+        return `${mm}/${dd}/${yyyy}`;
+      }
+      // Fallback: maybe it's DD/MM/YYYY (day > 12 reveals it)
+      const altMm = p2.padStart(2,'0'), altDd = p1.padStart(2,'0');
+      if (/^\d{4}$/.test(yyyy) && parseInt(p1,10) > 12 && isValidDateParts(altMm, altDd, yyyy)) {
+        return `${altMm}/${altDd}/${yyyy}`;
+      }
+    }
   }
-  if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(s)) {
-    const [mo,dy,yr] = s.split('-');
-    return `${mo.padStart(2,'0')}/${dy.padStart(2,'0')}/${yr}`;
+
+  // ── CASE 4: YYYY-MM-DD  (ISO format) ────────────────────────────
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    const yyyy = isoMatch[1];
+    const mm   = isoMatch[2].padStart(2,'0');
+    const dd   = isoMatch[3].padStart(2,'0');
+    if (isValidDateParts(mm, dd, yyyy)) return `${mm}/${dd}/${yyyy}`;
   }
-  const d = new Date(s);
-  if (!isNaN(d.getTime())) return `${String(d.getUTCMonth()+1).padStart(2,'0')}/${String(d.getUTCDate()).padStart(2,'0')}/${d.getUTCFullYear()}`;
+
+  // ── CASE 5: MM-DD-YYYY or M-D-YYYY ──────────────────────────────
+  if (s.includes('-')) {
+    const parts = s.split('-');
+    if (parts.length === 3) {
+      const [p1, p2, p3] = parts.map(x => x.trim());
+      if (/^\d{4}$/.test(p3)) {
+        const mm = p1.padStart(2,'0'), dd = p2.padStart(2,'0'), yyyy = p3;
+        if (isValidDateParts(mm, dd, yyyy)) return `${mm}/${dd}/${yyyy}`;
+      }
+    }
+  }
+
+  // ── CASE 6: MM.DD.YYYY ──────────────────────────────────────────
+  if (s.includes('.')) {
+    const parts = s.split('.');
+    if (parts.length === 3) {
+      const [p1, p2, p3] = parts.map(x => x.trim());
+      if (/^\d{4}$/.test(p3)) {
+        const mm = p1.padStart(2,'0'), dd = p2.padStart(2,'0'), yyyy = p3;
+        if (isValidDateParts(mm, dd, yyyy)) return `${mm}/${dd}/${yyyy}`;
+      }
+    }
+  }
+
+  // ── FALLBACK: return as-is (already a string we can't parse) ────
   return s;
 }
 
@@ -1169,6 +1332,11 @@ const ALIASES = {
   'cpt': 'cpt', 'cpt code': 'cpt', 'cptcode': 'cpt', 'procedure': 'cpt', 'procedure code': 'cpt',
   'dos': 'dos', 'date of service': 'dos', 'dateofservice': 'dos',
   'service date': 'dos', 'servicedate': 'dos', 'date': 'dos',
+  // ── Optional passthrough columns ───────────────────────────────
+  'icd': 'icd', 'icd code': 'icd', 'icdcode': 'icd', 'icd-10': 'icd', 'icd10': 'icd',
+  'diagnosis': 'icd', 'diagnosis code': 'icd', 'diag': 'icd', 'diag code': 'icd',
+  'dob': 'dob', 'date of birth': 'dob', 'dateofbirth': 'dob', 'birth date': 'dob',
+  'birthdate': 'dob', 'birth_date': 'dob', 'patient dob': 'dob', 'patientdob': 'dob',
 };
 
 function buildHeaderMap(rawHeaders) {
@@ -1181,8 +1349,9 @@ function buildHeaderMap(rawHeaders) {
       found.add(ALIASES[key]);
     }
   }
+  // Only REQUIRED_HEADERS must be present; OPTIONAL_HEADERS (icd, dob) may be absent
   const missing = REQUIRED_HEADERS.filter(h => !found.has(h));
-  return { map, missing };
+  return { map, missing, found };
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -1199,11 +1368,15 @@ function parseExcelToRows(buffer, filename) {
     const rawHeaders = raw[0].map(h => String(h).trim());
     console.log(`[${filename}] Headers:`, rawHeaders);
 
-    const { map, missing } = buildHeaderMap(rawHeaders);
+    const { map, missing, found } = buildHeaderMap(rawHeaders);
     if (missing.length) return {
       rows:[], rawHeaders,
       error:`Missing required columns: ${missing.map(h=>`"${h}"`).join(', ')}. Found: ${rawHeaders.join(', ')}`
     };
+
+    // Track which optional columns are actually present in this file
+    const hasIcd = found.has('icd');
+    const hasDob = found.has('dob');
 
     const rows = [];
     for (let i = 1; i < raw.length; i++) {
@@ -1214,14 +1387,21 @@ function parseExcelToRows(buffer, filename) {
         const can = map[hdr];
         if (!can) return;
         let val = r[idx];
-        rec[can] = can === 'dos' ? formatToUSDate(val)
-                                 : (val===null||val===undefined ? '' : String(val).trim());
+        // DOS and DOB are both date fields → convert to US format
+        if (can === 'dos' || can === 'dob') {
+          rec[can] = formatToUSDate(val);
+        } else {
+          rec[can] = (val===null||val===undefined) ? '' : String(val).trim();
+        }
       });
+      // Ensure optional fields always exist (empty string if column absent in this file)
+      if (!hasIcd) rec['icd'] = '';
+      if (!hasDob) rec['dob'] = '';
       rows.push(rec);
     }
 
-    console.log(`[${filename}] ${rows.length} rows. Sample:`, rows[0]);
-    return { rows, rawHeaders };
+    console.log(`[${filename}] ${rows.length} rows. ICD present:${hasIcd} DOB present:${hasDob}. Sample:`, rows[0]);
+    return { rows, rawHeaders, hasIcd, hasDob };
 
   } catch(err) {
     console.error('parseExcelToRows:', err);
@@ -1334,6 +1514,7 @@ function compareDatasets(rowsA, rowsB) {
    TABLE RENDERERS
 ───────────────────────────────────────────────────────────────── */
 const STANDARD_FIELDS = ['facility','provider','last name','first name','cpt','dos'];
+const UNBILLED_FIELDS = ['facility','provider','last name','first name','cpt','dos','icd','dob'];
 
 function escapeHtml(s) {
   return String(s||'')
@@ -1341,10 +1522,33 @@ function escapeHtml(s) {
     .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function renderStandardTable(tbody, rows) {
+/** Unbilled table: 8 columns including ICD and DOB */
+function renderUnbilledTable(tbody, rows) {
   tbody.innerHTML = '';
   if (!rows.length) {
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="6">No records in this category</td></tr>`;
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="8">No records in this category</td></tr>`;
+    return;
+  }
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = UNBILLED_FIELDS.map(f => {
+      const val = r[f] || '';
+      // Highlight ICD and DOB cells subtly
+      if (f === 'icd' || f === 'dob') {
+        return `<td style="color:var(--accent);font-weight:500">${escapeHtml(val)}</td>`;
+      }
+      return `<td>${escapeHtml(val)}</td>`;
+    }).join('');
+    tbody.appendChild(tr);
+  }
+}
+
+/** Standard table: 6 columns (extra billed, matched) */
+function renderStandardTable(tbody, rows, colCount) {
+  const cols = colCount || 6;
+  tbody.innerHTML = '';
+  if (!rows.length) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="${cols}">No records in this category</td></tr>`;
     return;
   }
   for (const r of rows) {
@@ -1415,6 +1619,30 @@ function renderMismatchTable(tbody, rows) {
 /* ─────────────────────────────────────────────────────────────────
    EXCEL EXPORTS
 ───────────────────────────────────────────────────────────────── */
+
+/** Export unbilled records — includes ICD and DOB passthrough columns */
+function exportUnbilled(rows, filename) {
+  try {
+    const headers = ['Facility','Provider','Last Name','First Name','CPT','DOS','ICD','DOB'];
+    const data = [headers, ...rows.map(r => [
+      r['facility']   || '',
+      r['provider']   || '',
+      r['last name']  || '',
+      r['first name'] || '',
+      r['cpt']        || '',
+      r['dos']        || '',
+      r['icd']        || '',
+      r['dob']        || '',
+    ])];
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    ws['!cols'] = [{wch:18},{wch:20},{wch:16},{wch:16},{wch:10},{wch:14},{wch:16},{wch:14}];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Unbilled Records');
+    saveAs(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/octet-stream'}), `${filename}.xlsx`);
+  } catch(e) { console.error(e); showError('Export failed: '+e.message); }
+}
+
+/** Export standard 6-column records (extra billed, matched) */
 function exportStandard(rows, filename) {
   try {
     const headers = ['Facility','Provider','Last Name','First Name','CPT','DOS'];
@@ -1565,7 +1793,7 @@ document.getElementById('btnCompare').addEventListener('click', () => {
       document.getElementById('badgeMismatch').textContent = res.nameMismatch.length;
 
       // Tables
-      renderStandardTable(document.getElementById('tbodyUnbilled'), res.unbilled);
+      renderUnbilledTable(document.getElementById('tbodyUnbilled'), res.unbilled);
       renderStandardTable(document.getElementById('tbodyExtra'),    res.extraBilled);
       renderStandardTable(document.getElementById('tbodyMatched'),  res.matched);
       renderMismatchTable(document.getElementById('tbodyMismatch'), res.nameMismatch);
@@ -1610,7 +1838,7 @@ document.getElementById('btnReset').addEventListener('click', () => {
    DOWNLOAD BUTTONS
 ───────────────────────────────────────────────────────────────── */
 document.getElementById('btnDlUnbilled').addEventListener('click',
-  () => exportStandard(lastResult.unbilled, 'unbilled_records'));
+  () => exportUnbilled(lastResult.unbilled, 'unbilled_records'));
 document.getElementById('btnDlExtra').addEventListener('click',
   () => exportStandard(lastResult.extraBilled, 'extra_billed_records'));
 document.getElementById('btnDlMatched').addEventListener('click',
@@ -1623,7 +1851,7 @@ document.getElementById('btnDlMismatch').addEventListener('click',
 ───────────────────────────────────────────────────────────────── */
 setupDrop('dropA','inputA','A');
 setupDrop('dropB','inputB','B');
-console.log('MedReconcile v2 ready. FUZZY_THRESHOLD:', FUZZY_THRESHOLD);
+console.log('MEDMECS Billing Reconciler ready. FUZZY_THRESHOLD:', FUZZY_THRESHOLD);
 </script>
 </body>
 </html>
