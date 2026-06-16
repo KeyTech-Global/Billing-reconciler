@@ -931,190 +931,229 @@ function levenshteinDistance(a, b) {
   return prev[n];
 }
 
-/* ─────────────────────────────────────────────────────────────────
-   NAME NORMALISATION
-   Order: lowercase → strip suffixes → strip punctuation → collapse spaces
-   Suffixes include generational (Jr, Sr, II, III, IV) and professional
-   (MD, DO, PhD, RN, NP, PA, DDS, DVM, ESQ, DPT, DC, OD, LAC, LCSW, LMFT, CPA, MBA)
-───────────────────────────────────────────────────────────────── */
-const SUFFIX_RE = /\b(jr|sr|ii|iii|iv|md|do|phd|dds|dvm|esq|rn|np|pa|dpt|dc|od|lac|lcsw|lmft|cpa|mba)\b\.?/gi;
+/* ═══════════════════════════════════════════════════════════════════
+   NAME NORMALISATION & MULTI-STRATEGY MATCHING ENGINE
+   ═══════════════════════════════════════════════════════════════════
 
+   Handles ALL of the following variations between the two files:
+
+   ① CASE / WHITESPACE          "SMITH" ↔ "smith"
+   ② SUFFIX  (generational)     "Williams Jr." ↔ "Williams"
+              (professional)    "Dr. Jones MD" ↔ "Jones"
+   ③ PUNCTUATION                "O'Connor" ↔ "Oconnor"
+                                "Brook-Haven" ↔ "Brookhaven"
+   ④ SINGLE TRAILING INITIAL    "Smith J" ↔ "Smith"
+                                "Sharon J" ↔ "Sharon"
+                                "Cooper U" ↔ "Cooper"
+   ⑤ HYPHENATED NAMES           "Kelling-Bru" ↔ "Kellingbru"
+   ⑥ PARTIAL / TRUNCATED NAME   "Smit" ↔ "Smith"   (prefix ≥70% len)
+                                "Kell" ↔ "Kelly"
+   ⑦ SPELLING VARIANT (Lev)     "Smith" ↔ "Smyth"
+                                "Garcia" ↔ "Garcea"
+   ⑧ MULTI-TOKEN                "Mary Ann" ↔ "Mary"
+                                "Robert Lee" ↔ "Robert L"
+
+═══════════════════════════════════════════════════════════════════ */
+
+/* ── Suffix patterns stripped before comparison ─────────────────── */
+const SUFFIX_RE = /\b(jr|sr|ii|iii|iv|v|md|do|phd|dds|dvm|esq|rn|np|pa|dpt|dc|od|lac|lcsw|lmft|cpa|mba|dr)\b\.?/gi;
+
+/**
+ * Normalise a name token or full name:
+ *   1. Lowercase
+ *   2. Remove known suffixes
+ *   3. Replace hyphens with space (so Brook-Haven → "brook haven")
+ *   4. Strip all remaining non-alpha characters (apostrophes, periods, commas)
+ *   5. Collapse whitespace
+ */
 function normalizeName(raw) {
   if (raw === null || raw === undefined) return '';
   return String(raw)
     .toLowerCase()
-    .replace(SUFFIX_RE, '')
-    .replace(/[^a-z0-9\s]/g, '')  // strip apostrophes, hyphens, periods, commas
+    .replace(SUFFIX_RE, ' ')          // remove suffixes (leave a space gap)
+    .replace(/-/g, ' ')               // hyphens → spaces (Brook-Haven → brook haven)
+    .replace(/[^a-z0-9\s]/g, '')     // strip remaining punctuation
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-/* Split a normalised name into tokens (words) */
-function nameTokens(normalized) {
-  return normalized.split(' ').filter(t => t.length > 0);
+/** Split normalised name into word tokens, filter empty */
+function nameTokens(norm) {
+  return norm.split(' ').filter(t => t.length > 0);
 }
 
-/* Is this token just a single initial? e.g. "j" */
+/** True if the token is a single letter (initial) */
 function isInitial(tok) { return tok.length === 1; }
 
-/* ─────────────────────────────────────────────────────────────────
-   LEVENSHTEIN-BASED SIMILARITY  (0 → 1)
-───────────────────────────────────────────────────────────────── */
+/* ── Levenshtein similarity 0→1 ─────────────────────────────────── */
 function levenshteinSimilarity(a, b) {
   if (a === '' && b === '') return 1;
   if (a === '' || b === '') return 0;
-  const dist = levenshteinDistance(a, b);
-  return 1 - dist / Math.max(a.length, b.length);
+  return 1 - levenshteinDistance(a, b) / Math.max(a.length, b.length);
 }
 
-/* ─────────────────────────────────────────────────────────────────
-   MULTI-STRATEGY NAME MATCH
-   ─────────────────────────────────────────────────────────────────
-   Strategy 1 – EXACT NORMALISED  (score 1.0)
-     "ROBERT" vs "robert"  → match
+/* ── Prefix match rule ───────────────────────────────────────────
+   Returns true when one string is a prefix of the other AND
+   the shorter covers ≥ PREFIX_RATIO of the longer.
+   e.g. "smit" vs "smith"  → 4/5 = 0.80 ≥ 0.70  ✓
+        "kel"  vs "kelly"  → 3/5 = 0.60 < 0.70  ✗
+─────────────────────────────────────────────────────────────────── */
+const PREFIX_RATIO = 0.70;
 
-   Strategy 2 – LEVENSHTEIN ≥ THRESHOLD  (score = lev similarity)
-     "Smith" vs "Smyth"    → 0.80 → match
-     "Garcia" vs "Garcea"  → 0.86 → match
+function isPrefixMatch(a, b) {
+  if (!a || !b) return false;
+  const shorter = a.length <= b.length ? a : b;
+  const longer  = a.length <= b.length ? b : a;
+  if (!longer.startsWith(shorter)) return false;
+  return shorter.length / longer.length >= PREFIX_RATIO;
+}
 
-   Strategy 3 – TOKEN CONTAINMENT  (score 0.92)
-     One name's tokens are a SUBSET of the other's.
-     "SMITH J"  → tokens ["smith","j"]
-     "SMITH"    → tokens ["smith"]
-     Every token in the shorter set must either:
-       a) exactly match a token in the longer set, OR
-       b) be an initial that matches the first letter of a token in the longer set
-     This catches:
-       • "Smith J"  vs "Smith"        (extra initial)
-       • "Mary Ann" vs "Mary"         (extra word)
-       • "Robert L" vs "Robert Lee"   (initial expanding to full name)
-       • "J Smith"  vs "Smith"        (initial + name order)
+/* ── Token-level match: does shortTok pair with any in longerSet? ── */
+function tokenPairs(shortTok, longerSet) {
+  return longerSet.some(lt => {
+    if (shortTok === lt) return true;
+    if (isInitial(shortTok) && lt.startsWith(shortTok)) return true;
+    if (isInitial(lt) && shortTok.startsWith(lt)) return true;
+    if (isPrefixMatch(shortTok, lt)) return true;
+    if (levenshteinSimilarity(shortTok, lt) >= FUZZY_THRESHOLD) return true;
+    return false;
+  });
+}
 
-   Strategy 4 – PRIMARY TOKEN LEVENSHTEIN  (score = lev similarity of longest tokens)
-     Compare the longest token from each name using Levenshtein.
-     Catches cases where the core name is a typo variant and an extra word is present.
-     "Christopher Lee" vs "Chris" → primary tokens "christopher" vs "chris" → 0.73 → still low
-     but "Johnson Jr" vs "Johnsn" → primary "johnson" vs "johnsn" → 0.86 → match
+/* ═══════════════════════════════════════════════════════════════════
+   nameMatchResult — THE CORE MATCHING FUNCTION
+   ───────────────────────────────────────────────────────────────────
+   Runs strategies in order, returns on first match.
 
-   Returns { matched: boolean, score: number, strategy: string }
-───────────────────────────────────────────────────────────────── */
+   Strategy 1 — EXACT NORMALISED
+     "ROBERT" ↔ "robert"  →  score 1.0
+
+   Strategy 2 — FULL-STRING LEVENSHTEIN ≥ 0.85
+     "Smith" ↔ "Smyth"    →  0.80 … hmm. Also covered by S4.
+     "Garcia" ↔ "Garcea"  →  0.86  ✓
+
+   Strategy 3 — TOKEN CONTAINMENT + PRIMARY TOKEN CHECK
+     All tokens in the shorter name pair with a token in the longer.
+     Primary (longest) token must also fuzzy-match (≥0.75).
+     Catches: "Smith J" ↔ "Smith", "Mary Ann" ↔ "Mary",
+              "Robert L" ↔ "Robert Lee", "Sharon J" ↔ "Sharon"
+
+   Strategy 4 — PREFIX ON PRIMARY TOKENS  (≥70% rule)
+     Longest token in each name compared with prefix rule.
+     Catches: "Smit" ↔ "Smith", "Kell" ↔ "Kelly"
+     Also: combined with S3 for "Smit J" ↔ "Smith"
+
+   Strategy 5 — PRIMARY TOKEN LEVENSHTEIN ≥ 0.75
+     Lower bar on primary token only — catches short names like
+     "Brook" ↔ "Broo" that fail prefix but are close enough.
+
+   Returns { matched:bool, score:number, strategy:string }
+═══════════════════════════════════════════════════════════════════ */
 function nameMatchResult(raw1, raw2) {
   const n1 = normalizeName(raw1);
   const n2 = normalizeName(raw2);
 
-  // Both empty → perfect
-  if (n1 === '' && n2 === '') return { matched: true, score: 1.0, strategy: 'exact' };
-  // One empty → no match
-  if (n1 === '' || n2 === '') return { matched: false, score: 0, strategy: 'none' };
+  if (n1 === '' && n2 === '') return { matched:true,  score:1.0, strategy:'exact' };
+  if (n1 === '' || n2 === '') return { matched:false, score:0,   strategy:'none'  };
 
-  // Strategy 1: exact normalised
-  if (n1 === n2) return { matched: true, score: 1.0, strategy: 'exact' };
+  // ── S1: Exact normalised ────────────────────────────────────────
+  if (n1 === n2) return { matched:true, score:1.0, strategy:'exact' };
 
-  // Strategy 2: levenshtein on full normalised strings
-  const levScore = levenshteinSimilarity(n1, n2);
-  if (levScore >= FUZZY_THRESHOLD) return { matched: true, score: levScore, strategy: 'fuzzy' };
+  // ── S2: Full-string Levenshtein ─────────────────────────────────
+  const fullLev = levenshteinSimilarity(n1, n2);
+  if (fullLev >= FUZZY_THRESHOLD) return { matched:true, score:fullLev, strategy:'fuzzy' };
 
-  // Strategy 3: token containment
+  // ── Prepare tokens & primaries for S3–S5 ────────────────────────
   const t1 = nameTokens(n1);
   const t2 = nameTokens(n2);
-  const shorter = t1.length <= t2.length ? t1 : t2;
-  const longer  = t1.length <= t2.length ? t2 : t1;
+  const shorter  = t1.length <= t2.length ? t1 : t2;
+  const longer   = t1.length <= t2.length ? t2 : t1;
+  const primShort = shorter.reduce((a,b) => a.length >= b.length ? a : b, '');
+  const primLong  = longer.reduce((a,b)  => a.length >= b.length ? a : b, '');
+  const primLev   = levenshteinSimilarity(primShort, primLong);
+  const primPre   = isPrefixMatch(primShort, primLong);
 
-  // Every token in 'shorter' must match something in 'longer'
-  const tokenMatch = shorter.every(shortTok => {
-    return longer.some(longTok => {
-      // Exact token match
-      if (shortTok === longTok) return true;
-      // Initial expansion: "j" matches "john", "james", etc.
-      if (isInitial(shortTok) && longTok.startsWith(shortTok)) return true;
-      // Initial expansion other way: "john" vs "j"
-      if (isInitial(longTok) && shortTok.startsWith(longTok)) return true;
-      // Fuzzy token match (handles typos within individual tokens)
-      if (levenshteinSimilarity(shortTok, longTok) >= FUZZY_THRESHOLD) return true;
-      return false;
-    });
-  });
-
-  // Additionally require that the PRIMARY (longest) tokens fuzzy-match each other,
-  // to avoid false positives like "Lee" matching "Robert Lee Smith" when looking for "Johnson"
-  const primaryShort = shorter.reduce((a,b) => a.length >= b.length ? a : b, '');
-  const primaryLong  = longer.reduce((a,b)  => a.length >= b.length ? a : b, '');
-  const primaryScore = levenshteinSimilarity(primaryShort, primaryLong);
-
-  if (tokenMatch && primaryScore >= 0.75) {
-    // Score: blend primary token score with containment bonus
-    const blended = Math.min(0.92, (primaryScore + 0.92) / 2);
-    return { matched: true, score: blended, strategy: 'token-containment' };
+  // ── S3: Token containment ───────────────────────────────────────
+  // Every token in the shorter set must pair with something in the longer set.
+  // Primary tokens must also be related (Lev ≥ 0.75 OR prefix).
+  const allTokensMatch = shorter.every(st => tokenPairs(st, longer));
+  if (allTokensMatch && (primLev >= 0.75 || primPre)) {
+    const score = Math.min(0.93, (primLev + 0.93) / 2);
+    return { matched:true, score, strategy:'token-containment' };
   }
 
-  // Strategy 4: primary token levenshtein (catches "Smith J" where lev on full string failed)
-  if (primaryScore >= FUZZY_THRESHOLD) {
-    return { matched: true, score: primaryScore, strategy: 'primary-token-fuzzy' };
+  // ── S4: Prefix match on primary tokens ─────────────────────────
+  // "Smit" ↔ "Smith", "Kell" ↔ "Kelly"
+  if (primPre) {
+    // Also require the non-primary tokens (if any) don't strongly disagree
+    // e.g. "Smit J" ↔ "Smith" → primary prefix passes, extra initial OK
+    const nonPrimShort = shorter.filter(t => t !== primShort);
+    const nonPrimOK = nonPrimShort.every(st => tokenPairs(st, longer));
+    if (nonPrimOK) {
+      const score = Math.min(0.91, primShort.length / primLong.length * 0.95);
+      return { matched:true, score, strategy:'prefix-match' };
+    }
   }
 
-  // No match
-  return { matched: false, score: levScore, strategy: 'none' };
+  // ── S5: Primary token Levenshtein ≥ 0.75 ───────────────────────
+  // Catches short-name typos and close truncations that miss the prefix test
+  if (primLev >= 0.75 && primShort.length >= 3) {
+    return { matched:true, score:primLev, strategy:'primary-fuzzy' };
+  }
+
+  // ── No match ────────────────────────────────────────────────────
+  return { matched:false, score:fullLev, strategy:'none' };
 }
 
-/* ─────────────────────────────────────────────────────────────────
-   PUBLIC HELPERS used by comparison engine
-───────────────────────────────────────────────────────────────── */
+/* ── Public helpers ─────────────────────────────────────────────── */
 
-/** Returns true if two name strings match under any strategy */
-function isFuzzyMatch(n1, n2) {
-  return nameMatchResult(n1, n2).matched;
-}
-
-/** Returns a 0-1 score representing how close the names are */
-function similarityScore(n1, n2) {
-  return nameMatchResult(n1, n2).score;
-}
-
-/** Returns true only when normalised forms are character-for-character identical */
-function isPerfectNameMatch(n1, n2) {
-  return normalizeName(n1) === normalizeName(n2);
-}
+function isFuzzyMatch(n1, n2)      { return nameMatchResult(n1, n2).matched; }
+function similarityScore(n1, n2)   { return nameMatchResult(n1, n2).score;   }
+function isPerfectNameMatch(n1, n2){ return normalizeName(n1) === normalizeName(n2); }
 
 /**
- * Classifies the KIND of name difference for the mismatch report.
- * Called only when isFuzzyMatch is true but isPerfectNameMatch is false.
+ * Classify the kind of name difference for the mismatch report.
+ * Only called when isFuzzyMatch=true but isPerfectNameMatch=false.
  */
 function classifyMismatch(rawA, rawB) {
   const nA = normalizeName(rawA);
   const nB = normalizeName(rawB);
   const tA = nameTokens(nA);
   const tB = nameTokens(nB);
-
   const tags = [];
 
-  // Extra word / middle name / initial
-  if (tA.length !== tB.length) {
-    const longer  = tA.length > tB.length ? tA : tB;
-    const shorter = tA.length > tB.length ? tB : tA;
-    const extra   = longer.filter(lt => !shorter.some(st =>
-      st === lt || isInitial(st) && lt.startsWith(st) || isInitial(lt) && st.startsWith(lt)
-    ));
-    if (extra.length > 0) {
-      const hasInit = extra.some(isInitial);
-      tags.push(hasInit ? 'Extra Initial' : 'Extra Word');
-    }
-  }
-
-  // Spelling / typo on primary tokens
-  const primaryA = tA.reduce((a,b) => a.length >= b.length ? a : b, '');
-  const primaryB = tB.reduce((a,b) => a.length >= b.length ? a : b, '');
-  const ps = levenshteinSimilarity(primaryA, primaryB);
-  if (ps < 1.0 && ps >= 0.75) tags.push('Spelling Variant');
-  else if (ps < 0.75 && ps > 0)  tags.push('Possible Typo');
-
-  // Suffix difference (one had a suffix that was stripped)
+  // Detect suffix in original (before normalisation stripped it)
+  SUFFIX_RE.lastIndex = 0;
   const origA = String(rawA||'').toLowerCase();
   const origB = String(rawB||'').toLowerCase();
-  if (SUFFIX_RE.test(origA) || SUFFIX_RE.test(origB)) {
-    SUFFIX_RE.lastIndex = 0; // reset stateful regex
-    tags.push('Suffix Difference');
+  const hasSuffixA = SUFFIX_RE.test(origA); SUFFIX_RE.lastIndex = 0;
+  const hasSuffixB = SUFFIX_RE.test(origB); SUFFIX_RE.lastIndex = 0;
+  if (hasSuffixA || hasSuffixB) tags.push('Suffix/Title Difference');
+
+  // Detect hyphen in either original
+  if (String(rawA||'').includes('-') || String(rawB||'').includes('-')) {
+    tags.push('Hyphenated Name');
   }
-  SUFFIX_RE.lastIndex = 0;
+
+  // Extra tokens (trailing initials, middle names, extra words)
+  if (tA.length !== tB.length) {
+    const longer  = tA.length > tB.length ? tA : tB;
+    const shorter2 = tA.length > tB.length ? tB : tA;
+    const extras  = longer.filter(lt => !shorter2.some(st =>
+      st===lt || (isInitial(st) && lt.startsWith(st)) || (isInitial(lt) && st.startsWith(lt))
+    ));
+    if (extras.length) tags.push(extras.every(isInitial) ? 'Extra Initial' : 'Extra Word/Middle Name');
+  }
+
+  // Prefix truncation
+  const primA = tA.reduce((a,b)=>a.length>=b.length?a:b,'');
+  const primB = tB.reduce((a,b)=>a.length>=b.length?a:b,'');
+  if (primA !== primB && isPrefixMatch(primA, primB)) tags.push('Truncated Name');
+
+  // Spelling variant
+  const ps = levenshteinSimilarity(primA, primB);
+  if (!tags.some(t=>t.includes('Truncated')) && ps < 1.0 && ps >= 0.75) tags.push('Spelling Variant');
+  else if (!tags.some(t=>t.includes('Truncated')) && ps < 0.75 && ps > 0) tags.push('Possible Typo');
 
   return tags.length > 0 ? tags.join(' · ') : 'Name Difference';
 }
@@ -1409,104 +1448,377 @@ function parseExcelToRows(buffer, filename) {
   }
 }
 
-/* ─────────────────────────────────────────────────────────────────
-   COMPARISON ENGINE
-   Returns: { unbilled, extraBilled, matched, nameMismatch }
+/* ═══════════════════════════════════════════════════════════════════
+   CPT UTILITIES
+   ═══════════════════════════════════════════════════════════════════
+   A CPT cell may contain one code or multiple codes separated by
+   commas, semicolons, or spaces.  e.g. "G0707, 99308-25" or "99213 99214"
 
-   A "name mismatch" is a record that:
-     - Passes exact match on Facility + Provider + CPT + DOS
-     - Passes fuzzy match on Last Name AND First Name (≥ 0.85)
-     - BUT the normalised names are NOT identical (there IS a difference)
-     → counted as matched, but also logged for review
-───────────────────────────────────────────────────────────────── */
+   splitCPTs("G0707, 99308-25")  → ["G0707", "99308-25"]
+   splitCPTs("99213")            → ["99213"]
+   splitCPTs("")                 → []
+═══════════════════════════════════════════════════════════════════ */
+function splitCPTs(raw) {
+  if (!raw) return [];
+  return String(raw)
+    .split(/[\s,;]+/)
+    .map(s => s.trim().toUpperCase())
+    .filter(s => s.length > 0);
+}
+
+/* Canonical CPT string for exact comparison */
+function normCPT(raw) { return String(raw||'').trim().toUpperCase(); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   COMPARISON ENGINE  v3
+   ═══════════════════════════════════════════════════════════════════
+
+   IDENTITY KEY: Facility + Provider + DOS  (exact, case-insensitive)
+                 Last Name + First Name      (multi-strategy fuzzy)
+
+   CPT LOGIC:
+   ──────────
+   We group each file by IDENTITY KEY, collecting all CPT codes that
+   belong to each patient+date combination.
+
+   For every CPT in the File-A group:
+     • If there is a matching CPT in the File-B group → MATCHED
+     • If there is no matching CPT in File-B          → UNBILLED
+
+   For every CPT in the File-B group that was never matched → EXTRA BILLED
+
+   This handles:
+     A has "G0707, 99308-25" (1 row)  ↔  B has two rows G0707 + 99308-25  → 2 matched
+     A has "G0707" (1 row)  ↔  B has "G0707, 99308-25" (1 row)            → G0707 matched, 99308-25 extra
+     A has two rows G0707 + 99213  ↔  B has "G0707, 99213" (1 row)        → 2 matched
+
+   NAME MISMATCH:
+   ──────────────
+   When a patient group matches (names are fuzzy-equal but not identical),
+   each matched CPT pair is reported in the Name Mismatch section.
+═══════════════════════════════════════════════════════════════════ */
 function exact(v) { return String(v||'').toLowerCase().trim(); }
 
+/**
+ * Build a patient-identity key from a record.
+ * CPT is intentionally excluded — we group by identity only.
+ */
+function identityKey(rec) {
+  return [
+    exact(rec['facility']),
+    exact(rec['provider']),
+    exact(rec['dos']),
+  ].join('|§|');
+}
+
+/**
+ * Groups rows by their identity key.
+ * Returns Map<identityKey, { recs: row[], cpts: Set<string> }>
+ */
+function groupByIdentity(rows) {
+  const map = new Map();
+  for (const rec of rows) {
+    const key = identityKey(rec);
+    if (!map.has(key)) map.set(key, { recs: [], cpts: [] });
+    const entry = map.get(key);
+    entry.recs.push(rec);
+    // Expand multi-CPT cells into individual codes
+    const codes = splitCPTs(rec['cpt']);
+    for (const c of codes) {
+      entry.cpts.push({ code: c, rec }); // keep reference to originating row
+    }
+  }
+  return map;
+}
+
+/**
+ * Main comparison function — UNIFIED ENGINE
+ * ══════════════════════════════════════════════════════════════════
+ *
+ * PASS 1 — OLD / EXISTING CRITERIA (preserved exactly)
+ * ─────────────────────────────────────────────────────
+ * Row-by-row matching exactly as before:
+ *   • Facility      → exact (case-insensitive, trimmed)
+ *   • Provider      → exact (case-insensitive, trimmed)
+ *   • DOS           → exact (case-insensitive, trimmed)
+ *   • CPT           → exact (the WHOLE CPT cell, including modifiers like 99308-25)
+ *   • Last Name     → multi-strategy fuzzy (all 5 strategies)
+ *   • First Name    → multi-strategy fuzzy (all 5 strategies)
+ *
+ * If a File-A row finds a File-B row that satisfies ALL of the above
+ * → it is MATCHED (and flagged as name-mismatch if names differ).
+ *
+ * PASS 2 — NEW / ADDITIONAL CRITERIA (multi-CPT)
+ * ────────────────────────────────────────────────
+ * Runs only on rows that were NOT already resolved by Pass 1.
+ * Groups unresolved rows by (Facility + Provider + DOS + fuzzy-names),
+ * then expands comma-separated CPT cells into individual codes and
+ * matches them one-for-one across the two groups.
+ *
+ *   e.g.  File A: Smith/John | 06/01/2026 | CPT: "G0707, 99308-25"
+ *         File B: Smith/John | 06/01/2026 | CPT: G0707      (row 1)
+ *                 Smith/John | 06/01/2026 | CPT: 99308-25   (row 2)
+ *         → 2 MATCHED
+ *
+ *   e.g.  File A: Smith/John | 06/01/2026 | CPT: "G0707, 99308-25, 99213"
+ *         File B: Smith/John | 06/01/2026 | CPT: G0707
+ *                 Smith/John | 06/01/2026 | CPT: 99213
+ *         → G0707 MATCHED, 99213 MATCHED, 99308-25 UNBILLED
+ *
+ * NAME MISMATCH: any matched pair (from either pass) where the
+ * fuzzy-matched names are NOT identical after normalisation is logged
+ * in the Name Mismatch section for review.
+ *
+ * Returns { unbilled, extraBilled, matched, nameMismatch }
+ * Each element is a row object with a single 'cpt' value.
+ * ══════════════════════════════════════════════════════════════════
+ */
 function compareDatasets(rowsA, rowsB) {
-  const unbilled     = [];
-  const extraBilled  = [];
   const matched      = [];
   const nameMismatch = [];
-  const bMatched     = new Set();
 
-  for (const recA of rowsA) {
-    let matchIdx  = -1;
-    let matchRecB = null;
-    let matchLastResult  = null;
-    let matchFirstResult = null;
+  // Tracking sets — indices into rowsA / rowsB
+  const aResolved = new Set(); // A-row indices fully matched in Pass 1
+  const bResolved = new Set(); // B-row indices fully matched in Pass 1
+
+  /* ──────────────────────────────────────────────────────────────
+     PASS 1 — ROW-BY-ROW EXACT CPT MATCH  (original logic)
+  ────────────────────────────────────────────────────────────── */
+  for (let ai = 0; ai < rowsA.length; ai++) {
+    const recA = rowsA[ai];
 
     for (let bi = 0; bi < rowsB.length; bi++) {
-      if (bMatched.has(bi)) continue;
+      if (bResolved.has(bi)) continue;
       const recB = rowsB[bi];
 
-      // ── Exact match: Facility, Provider, CPT, DOS ──────────────────
+      // Exact fields: Facility, Provider, DOS, CPT (whole cell, exact)
       if (
         exact(recA['facility']) !== exact(recB['facility']) ||
         exact(recA['provider']) !== exact(recB['provider']) ||
-        exact(recA['cpt'])      !== exact(recB['cpt'])      ||
-        exact(recA['dos'])      !== exact(recB['dos'])
+        exact(recA['dos'])      !== exact(recB['dos'])      ||
+        normCPT(recA['cpt'])    !== normCPT(recB['cpt'])
       ) continue;
 
-      // ── Multi-strategy name match ───────────────────────────────────
+      // Fuzzy name match
       const lastRes  = nameMatchResult(recA['last name'],  recB['last name']);
       const firstRes = nameMatchResult(recA['first name'], recB['first name']);
-
       if (!lastRes.matched || !firstRes.matched) continue;
 
-      matchIdx        = bi;
-      matchRecB       = recB;
-      matchLastResult  = lastRes;
-      matchFirstResult = firstRes;
+      // ── MATCH FOUND ──────────────────────────────────────────
+      aResolved.add(ai);
+      bResolved.add(bi);
+
+      matched.push({ ...recA, cpt: normCPT(recA['cpt']) });
+
+      // Name mismatch check
+      const lastPerfect  = isPerfectNameMatch(recA['last name'],  recB['last name']);
+      const firstPerfect = isPerfectNameMatch(recA['first name'], recB['first name']);
+      if (!lastPerfect || !firstPerfect) {
+        const parts = [];
+        if (!lastPerfect)  parts.push(`Last Name [${classifyMismatch(recA['last name'],  recB['last name'])}]`);
+        if (!firstPerfect) parts.push(`First Name [${classifyMismatch(recA['first name'], recB['first name'])}]`);
+        nameMismatch.push({
+          facility:      recA['facility'],
+          provider:      recA['provider'],
+          cpt:           normCPT(recA['cpt']),
+          dos:           recA['dos'],
+          lastA:         recA['last name'],  lastB:  recB['last name'],
+          firstA:        recA['first name'], firstB: recB['first name'],
+          lastScore:     lastRes.score,      firstScore:  firstRes.score,
+          lastStrategy:  lastRes.strategy,   firstStrategy: firstRes.strategy,
+          mismatchType:  parts.join(' + '),
+          matchPass:     1,
+        });
+      }
+      break; // A row resolved — move to next A row
+    }
+  }
+
+  /* ──────────────────────────────────────────────────────────────
+     PASS 2 — MULTI-CPT EXPANSION  (new additional logic)
+     Only operates on rows NOT resolved by Pass 1.
+  ────────────────────────────────────────────────────────────── */
+
+  // Build remaining rows
+  const remA = rowsA.filter((_, i) => !aResolved.has(i));
+  const remB = rowsB.filter((_, i) => !bResolved.has(i));
+
+  // Group by identity (Facility + Provider + DOS)
+  const groupA = groupByIdentity(remA);
+  const groupB = groupByIdentity(remB);
+
+  // Track which B CPT slots (within a B group) have been used
+  // bUsed: Map<bGroupKey, Set<bCptIndex>>
+  const bUsed = new Map();
+
+  for (const [aKey, aEntry] of groupA) {
+    const [aFac, aProv, aDos] = aKey.split('|§|');
+
+    // Find the best name-matching B group with same Facility/Provider/DOS
+    let bestBKey     = null;
+    let bestLastRes  = null;
+    let bestFirstRes = null;
+
+    for (const [bKey, bEntry] of groupB) {
+      const [bFac, bProv, bDos] = bKey.split('|§|');
+      if (aFac !== bFac || aProv !== bProv || aDos !== bDos) continue;
+
+      const recA0 = aEntry.recs[0];
+      const recB0 = bEntry.recs[0];
+      const lastRes  = nameMatchResult(recA0['last name'],  recB0['last name']);
+      const firstRes = nameMatchResult(recA0['first name'], recB0['first name']);
+      if (!lastRes.matched || !firstRes.matched) continue;
+
+      bestBKey     = bKey;
+      bestLastRes  = lastRes;
+      bestFirstRes = firstRes;
       break;
     }
 
-    if (matchIdx !== -1) {
-      bMatched.add(matchIdx);
-      matched.push({ ...recA });
+    // No B group matches this A group → all A CPTs unbilled (handled after loop)
+    if (!bestBKey) continue; // will be picked up in unbilled sweep below
 
-      // ── Flag any name difference as a mismatch entry ────────────────
-      const lastPerfect  = isPerfectNameMatch(recA['last name'],  matchRecB['last name']);
-      const firstPerfect = isPerfectNameMatch(recA['first name'], matchRecB['first name']);
+    const bEntry = groupB.get(bestBKey);
+    if (!bUsed.has(bestBKey)) bUsed.set(bestBKey, new Set());
+    const bUsedIdx = bUsed.get(bestBKey);
 
-      if (!lastPerfect || !firstPerfect) {
-        // Field-level mismatch type labels
-        const parts = [];
-        if (!lastPerfect)  parts.push(`Last Name [${classifyMismatch(recA['last name'],  matchRecB['last name'])}]`);
-        if (!firstPerfect) parts.push(`First Name [${classifyMismatch(recA['first name'], matchRecB['first name'])}]`);
+    // Name mismatch metadata for this group
+    const recA0 = aEntry.recs[0];
+    const recB0 = bEntry.recs[0];
+    const lastPerfect  = isPerfectNameMatch(recA0['last name'],  recB0['last name']);
+    const firstPerfect = isPerfectNameMatch(recA0['first name'], recB0['first name']);
+    const hasNameMismatch = !lastPerfect || !firstPerfect;
+    const mismatchTypeParts = [];
+    if (!lastPerfect)  mismatchTypeParts.push(`Last Name [${classifyMismatch(recA0['last name'],  recB0['last name'])}]`);
+    if (!firstPerfect) mismatchTypeParts.push(`First Name [${classifyMismatch(recA0['first name'], recB0['first name'])}]`);
 
-        nameMismatch.push({
-          facility:     recA['facility'],
-          provider:     recA['provider'],
-          cpt:          recA['cpt'],
-          dos:          recA['dos'],
-          lastA:        recA['last name'],
-          lastB:        matchRecB['last name'],
-          firstA:       recA['first name'],
-          firstB:       matchRecB['first name'],
-          lastScore:    matchLastResult.score,
-          firstScore:   matchFirstResult.score,
-          lastStrategy:  matchLastResult.strategy,
-          firstStrategy: matchFirstResult.strategy,
-          mismatchType: parts.join(' + '),
-        });
+    // Mark A group as "has a B partner" so we know which A CPTs were at least attempted
+    aEntry._hasBGroup = true;
 
-        console.log(`Name mismatch: Last="${recA['last name']}"↔"${matchRecB['last name']}" `+
-          `(${matchLastResult.strategy} ${(matchLastResult.score*100).toFixed(0)}%) | `+
-          `First="${recA['first name']}"↔"${matchRecB['first name']}" `+
-          `(${matchFirstResult.strategy} ${(matchFirstResult.score*100).toFixed(0)}%)`);
+    // ── CPT-level matching within the group ─────────────────────
+    for (const { code: aCode, rec: aRec } of aEntry.cpts) {
+      let matchedBIdx = -1;
+
+      for (let bi = 0; bi < bEntry.cpts.length; bi++) {
+        if (bUsedIdx.has(bi)) continue;
+        if (normCPT(bEntry.cpts[bi].code) === normCPT(aCode)) {
+          matchedBIdx = bi;
+          break;
+        }
       }
 
-    } else {
-      unbilled.push({ ...recA });
+      if (matchedBIdx !== -1) {
+        bUsedIdx.add(matchedBIdx);
+        matched.push({ ...aRec, cpt: aCode });
+
+        if (hasNameMismatch) {
+          nameMismatch.push({
+            facility:      aRec['facility'],
+            provider:      aRec['provider'],
+            cpt:           aCode,
+            dos:           aRec['dos'],
+            lastA:         aRec['last name'],  lastB:  recB0['last name'],
+            firstA:        aRec['first name'], firstB: recB0['first name'],
+            lastScore:     bestLastRes.score,  firstScore:  bestFirstRes.score,
+            lastStrategy:  bestLastRes.strategy, firstStrategy: bestFirstRes.strategy,
+            mismatchType:  mismatchTypeParts.join(' + '),
+            matchPass:     2,
+          });
+        }
+      }
+      // CPT not found in B → will appear in unbilled sweep
     }
   }
 
-  // Extra billed = in B but never matched from A
-  for (let bi = 0; bi < rowsB.length; bi++) {
-    if (!bMatched.has(bi)) extraBilled.push({ ...rowsB[bi] });
+  /* ──────────────────────────────────────────────────────────────
+     UNBILLED SWEEP
+     Collect every A CPT (from Pass-2 unresolved rows) that was
+     never matched in Pass 2.
+  ────────────────────────────────────────────────────────────── */
+  const unbilled = [];
+
+  // Which individual A CPT codes were matched in Pass 2?
+  // We track by counting: for each A group, which codes got a B slot?
+  // Easiest: re-derive by checking bUsed slots against aEntry.cpts
+
+  for (const [aKey, aEntry] of groupA) {
+    if (!aEntry._hasBGroup) {
+      // Entire group unmatched — all CPTs unbilled
+      for (const { code, rec } of aEntry.cpts) {
+        unbilled.push({ ...rec, cpt: code });
+      }
+      continue;
+    }
+
+    // Group had a B partner — find which specific CPTs were NOT matched
+    const bestBKey = (() => {
+      // Redo the B-key lookup (already found above, just re-find)
+      const [aFac, aProv, aDos] = aKey.split('|§|');
+      for (const [bKey] of groupB) {
+        const [bFac, bProv, bDos] = bKey.split('|§|');
+        if (aFac === bFac && aProv === bProv && aDos === bDos &&
+            groupB.get(bKey).recs[0] && aEntry.recs[0] &&
+            nameMatchResult(aEntry.recs[0]['last name'],  groupB.get(bKey).recs[0]['last name']).matched &&
+            nameMatchResult(aEntry.recs[0]['first name'], groupB.get(bKey).recs[0]['first name']).matched
+        ) return bKey;
+      }
+      return null;
+    })();
+
+    if (!bestBKey) {
+      for (const { code, rec } of aEntry.cpts) unbilled.push({ ...rec, cpt: code });
+      continue;
+    }
+
+    const bEntry   = groupB.get(bestBKey);
+    const bUsedIdx = bUsed.get(bestBKey) || new Set();
+
+    // For each A CPT, check if there was a matching B CPT slot used
+    // We must replay which A codes were matched to determine remainders
+    // Use a fresh set to simulate
+    const bConsumed = new Set();
+    const aMatched  = new Set();
+
+    for (let ai2 = 0; ai2 < aEntry.cpts.length; ai2++) {
+      const aCode = aEntry.cpts[ai2].code;
+      for (let bi = 0; bi < bEntry.cpts.length; bi++) {
+        if (bConsumed.has(bi)) continue;
+        if (normCPT(bEntry.cpts[bi].code) === normCPT(aCode)) {
+          bConsumed.add(bi);
+          aMatched.add(ai2);
+          break;
+        }
+      }
+    }
+
+    for (let ai2 = 0; ai2 < aEntry.cpts.length; ai2++) {
+      if (!aMatched.has(ai2)) {
+        unbilled.push({ ...aEntry.cpts[ai2].rec, cpt: aEntry.cpts[ai2].code });
+      }
+    }
   }
 
-  console.log(`Results → matched:${matched.length} unbilled:${unbilled.length} `+
-    `extraBilled:${extraBilled.length} nameMismatch:${nameMismatch.length}`);
+  /* ──────────────────────────────────────────────────────────────
+     EXTRA BILLED SWEEP
+     B rows not resolved in Pass 1 AND B CPT slots not consumed
+     in Pass 2 → extra billed.
+  ────────────────────────────────────────────────────────────── */
+  const extraBilled = [];
+
+  for (const [bKey, bEntry] of groupB) {
+    const usedSet = bUsed.get(bKey) || new Set();
+    for (let bi = 0; bi < bEntry.cpts.length; bi++) {
+      if (!usedSet.has(bi)) {
+        extraBilled.push({ ...bEntry.cpts[bi].rec, cpt: bEntry.cpts[bi].code });
+      }
+    }
+  }
+
+  console.log(
+    `[compareDatasets] Pass1+Pass2 → matched:${matched.length} ` +
+    `unbilled:${unbilled.length} extraBilled:${extraBilled.length} ` +
+    `nameMismatch:${nameMismatch.length}`
+  );
   return { unbilled, extraBilled, matched, nameMismatch };
 }
 
